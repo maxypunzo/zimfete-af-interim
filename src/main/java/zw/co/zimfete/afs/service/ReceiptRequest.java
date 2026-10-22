@@ -6,6 +6,12 @@ import zw.co.zimfete.afs.domain.ReceiptType;
 
 /** Everything needed to record one receipt; also the backing bean of the receipt form. */
 public class ReceiptRequest {
+    private BigDecimal openingAllocation;
+    private BigDecimal depositAllocation;
+    public BigDecimal getOpeningAllocation() { return openingAllocation; }
+    public void setOpeningAllocation(BigDecimal value) { openingAllocation = value; }
+    public BigDecimal getDepositAllocation() { return depositAllocation; }
+    public void setDepositAllocation(BigDecimal value) { depositAllocation = value; }
     private Long branchId;
     private LocalDate receiptDate = LocalDate.now();
     private ReceiptType type;

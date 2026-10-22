@@ -19,13 +19,15 @@ import zw.co.zimfete.afs.service.ReportService;
 /** The AFM master register: accounts, deposits, projects, loan book, membership, subscriptions. */
 @Controller
 public class RegisterController {
+    private final zw.co.zimfete.afs.service.AssessmentRegisterService assessments;
     private final ReportService reports;
     private final ReceiptRepository receipts;
     private final ClientRepository clients;
     private final AssetAccountRepository accounts;
 
     public RegisterController(ReportService reports, ReceiptRepository receipts, ClientRepository clients,
-                              AssetAccountRepository accounts) {
+                              AssetAccountRepository accounts, zw.co.zimfete.afs.service.AssessmentRegisterService assessments) {
+        this.assessments = assessments;
         this.reports = reports;
         this.receipts = receipts;
         this.clients = clients;
@@ -40,6 +42,7 @@ public class RegisterController {
                            @RequestParam(required = false) ProjectStatus status,
                            @RequestParam(required = false) AssetType assetType,
                            @RequestParam(required = false) String view,
+                           @RequestParam(defaultValue = "all") String assessment,
                            Model model) {
         LocalDate today = LocalDate.now();
         LocalDate f = from != null ? from : LocalDate.of(2000, 1, 1);
@@ -50,14 +53,31 @@ public class RegisterController {
         model.addAttribute("to", to);
         model.addAttribute("status", status);
         model.addAttribute("assetType", assetType);
-        model.addAttribute("view", view);
+        boolean depositSummary = "deposits".equals(tab) && !"receipts".equals(view);
+        model.addAttribute("view", depositSummary ? "summary" : view);
+        model.addAttribute("assessment", assessment);
+        model.addAttribute("depositSummary", depositSummary);
 
         switch (tab) {
             case "deposits" -> {
-                // old cash-book lines are not linked to projects; their amounts are in the balances brought forward
+                if (depositSummary) {
+                    var allRows = assessments.rows(branchId, assetType, "all");
+                    var rows = allRows.stream().filter(r -> zw.co.zimfete.afs.service.AssessmentRegisterService.matches(r, assessment)).toList();
+                    model.addAttribute("branchProjectCount", allRows.size());
+                    model.addAttribute("branchReadyCount", allRows.stream().filter(r -> r.eligible()).count());
+                    model.addAttribute("branchBelowCount", allRows.stream().filter(r -> "Below 30%".equals(r.assessmentStatus())).count());
+                    model.addAttribute("branchMissingCount", allRows.stream().filter(r -> "Quotation needed".equals(r.assessmentStatus())).count());
+                    model.addAttribute("branchHistoryCount", allRows.stream().filter(r -> r.project().getStatus() == ProjectStatus.HISTORY_REVIEW).count());
+                    model.addAttribute("depositRows", rows);
+                    model.addAttribute("assessmentCount", rows.stream().filter(r -> r.eligible()).count());
+                    model.addAttribute("depositClientCount", rows.stream().map(r -> r.project().getClient().getId()).distinct().count());
+                    model.addAttribute("total", ReportService.sum(rows.stream().map(r -> r.deposited())));
+                    break;
+                }
+                // Reconciled cash remains visible while allocation is pending; legacy cash-book copies stay excluded.
                 List<Receipt> list = receipts.find(f, t, branchId, ReceiptType.ASSET_DEPOSIT).stream()
-                        .filter(r -> !r.isReversed() && r.getProject() != null)
-                        .filter(r -> assetType == null || r.getProject().getAssetType() == assetType).toList();
+                        .filter(r -> !r.isReversed() && !Receipt.SOURCE_OLD_CASHBOOK.equals(r.getSource()))
+                        .filter(r -> assetType == null || r.getProject() != null && r.getProject().getAssetType() == assetType).toList();
                 model.addAttribute("deposits", list);
                 model.addAttribute("total", ReportService.sum(list.stream().map(Receipt::getAmount)));
             }

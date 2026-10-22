@@ -28,6 +28,9 @@ public class DataSeeder implements ApplicationRunner {
     }
 
     private void seed(String code, String name, String district, boolean hq) {
-        if (branches.findByCode(code).isEmpty()) branches.save(new Branch(code, name, district, hq));
+        boolean configured = branches.findByCode(code).isPresent()
+                || branches.findAllByOrderByHeadOfficeDescNameAsc().stream().anyMatch(b ->
+                    name.equalsIgnoreCase(b.getName()) || district.equalsIgnoreCase(b.getDistrict()));
+        if (!configured) branches.save(new Branch(code, name, district, hq));
     }
 }

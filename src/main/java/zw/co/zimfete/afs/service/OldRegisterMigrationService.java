@@ -61,6 +61,7 @@ public class OldRegisterMigrationService {
     private final AssetAccountRepository accounts;
     private final ProjectRepository projects;
     private final ReceiptRepository receipts;
+    private final ReceiptPaymentRepository payments;
     private final ExpenseRepository expenses;
     private final NumberService numbers;
     private final StatusService status;
@@ -68,7 +69,8 @@ public class OldRegisterMigrationService {
 
     public OldRegisterMigrationService(BranchRepository branches, ClientRepository clients, AssetAccountRepository accounts,
                                        ProjectRepository projects, ReceiptRepository receipts, ExpenseRepository expenses,
-                                       NumberService numbers, StatusService status) {
+                                       NumberService numbers, StatusService status, ReceiptPaymentRepository payments) {
+        this.payments = payments;
         this.branches = branches;
         this.clients = clients;
         this.accounts = accounts;
@@ -774,7 +776,7 @@ public class OldRegisterMigrationService {
             rc.setDescription(payer);
             rc.setCapturedBy(OLD_AFM);
             rc.setSource(Receipt.SOURCE_OLD_CASHBOOK);
-            receipts.save(rc);
+            saveHistoricalReceipt(rc);
             perDay.merge(current, amount, BigDecimal::add);
             n++;
         }
@@ -913,7 +915,16 @@ public class OldRegisterMigrationService {
         r.setDescription(note);
         r.setCapturedBy(OLD_AFM);
         r.setSource(Receipt.SOURCE_OPENING_BALANCE);
-        receipts.save(r);
+        saveHistoricalReceipt(r);
+    }
+
+    private void saveHistoricalReceipt(Receipt receipt) {
+        if (receipts.existsByBranchIdAndReceiptNoIgnoreCase(receipt.getBranch().getId(), receipt.getReceiptNo()))
+            throw new BusinessException("Historical receipt number " + receipt.getReceiptNo() + " is duplicated in this branch; confirm the physical payment before importing.");
+        ReceiptPayment payment = payments.save(new ReceiptPayment(receipt.getBranch(), receipt.getReceiptNo(), receipt.getAmount()));
+        receipt.setPayment(payment);
+        payment.getAllocations().add(receipt);
+        receipts.save(receipt);
     }
 
     private static String code(RegRow r) {

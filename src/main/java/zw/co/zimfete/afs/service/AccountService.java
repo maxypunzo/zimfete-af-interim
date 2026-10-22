@@ -39,6 +39,8 @@ public class AccountService {
         if (fee.signum() < 0 || fee.compareTo(AssetAccount.OPENING_FEE) > 0) {
             throw new BusinessException("Opening fee paid must be between $0 and $" + AssetAccount.OPENING_FEE + ".");
         }
+        if (fee.signum() == 0 && req.getOpeningReceiptNo() != null && !req.getOpeningReceiptNo().isBlank())
+            throw new BusinessException("Enter an opening-fee amount or clear the opening receipt number.");
 
         String no = req.getAccountNo() == null ? "" : req.getAccountNo().trim().toUpperCase();
         if (no.isEmpty()) {

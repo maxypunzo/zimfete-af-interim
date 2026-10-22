@@ -1,5 +1,7 @@
 <html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Open account', 'clients', ~{::section})}">
 <section>
+  <p>Opening another account creates a new account number. To pay an existing account's opening-fee balance,
+    return to the client's accounts and choose Pay opening-fee balance. To save for another asset on an existing account, use Add project.</p>
   <h1 th:text="'Open asset finance account — ' + ${client.fullName}"></h1>
   <p class="sub">The $50 opening fee can be paid in parts; the account becomes active once it is fully paid.
     Projects (assets) can be added now or later, and an account can carry more than one.</p>
@@ -15,6 +17,7 @@
       </div>
     </fieldset>
     <fieldset th:object="${project}"><legend>First project (optional)</legend>
+      <p>Leave these project fields blank to open the account now. Use Add project on the client or account page when the client decides what to save for.</p>
       <div class="form-grid">
         <div><label>Asset type</label><select th:field="*{assetType}"><option value="">- not yet known -</option>
           <option th:each="t : ${assetTypes}" th:value="${t}" th:text="${t.label}"></option></select></div>
@@ -24,7 +27,7 @@
         <div><label>Minimum deposit %</label><input type="number" step="0.01" min="0" max="100" th:field="*{minDepositPercent}"></div>
         <div><label>Target start date</label><input type="date" th:field="*{targetDate}"></div>
         <div><label>First deposit today ($)</label><input type="number" step="0.01" min="0" th:field="*{initialDeposit}"></div>
-        <div><label>Deposit receipt no</label><input th:field="*{depositReceiptNo}" placeholder="blank = auto"></div>
+        <div><label>Deposit receipt no</label><input th:field="*{depositReceiptNo}" placeholder="Required when a deposit is entered"></div>
       </div>
     </fieldset>
     <div class="actions"><button type="submit" class="orange">Open account</button><a class="btn alt" th:href="@{/clients/{id}(id=${client.id})}">Cancel</a></div>

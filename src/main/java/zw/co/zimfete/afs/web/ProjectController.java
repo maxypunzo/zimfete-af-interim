@@ -11,6 +11,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import zw.co.zimfete.afs.domain.LoanTerms;
 import zw.co.zimfete.afs.domain.Project;
 import zw.co.zimfete.afs.repo.ReceiptRepository;
+import zw.co.zimfete.afs.repo.AssetAccountRepository;
+import zw.co.zimfete.afs.service.AccountService;
 import zw.co.zimfete.afs.service.BusinessException;
 import zw.co.zimfete.afs.service.ProjectRequest;
 import zw.co.zimfete.afs.service.ProjectService;
@@ -20,10 +22,38 @@ import zw.co.zimfete.afs.service.ProjectService;
 public class ProjectController {
     private final ProjectService projectService;
     private final ReceiptRepository receipts;
+    private final AssetAccountRepository accounts;
+    private final AccountService accountService;
 
-    public ProjectController(ProjectService projectService, ReceiptRepository receipts) {
+    public ProjectController(ProjectService projectService, ReceiptRepository receipts,
+                             AssetAccountRepository accounts,
+                             AccountService accountService) {
         this.projectService = projectService;
         this.receipts = receipts;
+        this.accounts = accounts;
+        this.accountService = accountService;
+    }
+
+    /** Pick an existing account before using its project form; this never opens another account. */
+    @GetMapping("/new")
+    public String chooseAccount(@RequestParam(required = false) Long accountId,
+                                @RequestParam(required = false) Long clientId,
+                                @RequestParam(required = false) Long branchId, Model model) {
+        if (accountId != null) {
+            var account = accountService.get(accountId);
+            if (account.isClosed()) model.addAttribute("error", "Choose an open account to add a project.");
+            else if (clientId != null && !account.getClient().getId().equals(clientId))
+                model.addAttribute("error", "Choose an account belonging to this client.");
+            else return "redirect:/accounts/" + accountId + "/projects/new";
+        }
+        var open = accounts.findAllByOrderByOpenedDateDescIdDesc().stream()
+                .filter(a -> !a.isClosed())
+                .filter(a -> clientId == null || a.getClient().getId().equals(clientId))
+                .filter(a -> branchId == null || a.getBranch().getId().equals(branchId)).toList();
+        model.addAttribute("accounts", open);
+        model.addAttribute("clientId", clientId);
+        model.addAttribute("branchId", branchId);
+        return "projects/choose-account";
     }
 
     @GetMapping("/{id}")
@@ -101,6 +131,14 @@ public class ProjectController {
         return act(id, ra, () -> {
             projectService.complete(id, completionDate);
             return "Project marked completed.";
+        });
+    }
+
+    @PostMapping("/{id}/confirm-saving-history")
+    public String confirmSavingHistory(@PathVariable Long id, @RequestParam String evidence, RedirectAttributes ra) {
+        return act(id, ra, () -> {
+            projectService.confirmHistoricalSaving(id, evidence);
+            return "Historical position reviewed: project confirmed still saving.";
         });
     }
 

@@ -21,7 +21,8 @@ public class ExcelExportService {
     public static final String[] RETURN_RECEIPT_COLUMNS = {
             "Date", "Receipt No", "Type", "First Name", "Surname", "National ID", "Phone", "Gender", "Village", "Ward",
             "District / Location", "Category", "Account No", "Asset Type", "Asset Description", "Quotation Cost", "Target Date",
-            "Amount", "Months (subs)", "Payment Method", "Clerk", "Notes"
+            "Amount", "Months (subs)", "Payment Method", "Clerk", "Notes",
+            "Opening Allocation", "Deposit Allocation", "Project ID"
     };
     public static final String[] RETURN_EXPENSE_COLUMNS = {
             "Date", "Voucher No", "Category", "Description", "Payee", "Amount", "Clerk"
@@ -131,23 +132,27 @@ public class ExcelExportService {
                 if (x.isReversed() || x.getType() != ReceiptType.ASSET_DEPOSIT) continue;
                 Project p = x.getProject();
                 row(s, st, r++, x.getReceiptDate(), x.getReceiptNo(), x.getBranch().getName(), x.getPayerName(),
-                        x.getClient().getWard(), p.getAccount().getAccountNo(), p.getAssetLabel(), p.getQuotationCost(),
+                        x.getClient() == null ? null : x.getClient().getWard(),
+                        x.getAccount() == null ? null : x.getAccount().getAccountNo(),
+                        p == null ? "Allocation pending" : p.getAssetLabel(), p == null ? null : p.getQuotationCost(),
                         x.getAmount(), x.getCapturedBy());
             }
             autosize(s, 10);
 
             s = wb.createSheet("All receipts");
             header(s, st, "Date", "Receipt No", "Branch", "Type", "Income?", "Client", "Account No", "Project", "Amount", "Months",
-                    "Payment Method", "Reference", "Captured By", "Source", "Reversed");
+                    "Payment Method", "Reference", "Captured By", "Source", "Reversed", "Physical Payment ID", "Allocation ID", "Recorded Payer", "Reconciliation Notes");
             r = 1;
             for (Receipt x : all) {
                 row(s, st, r++, x.getReceiptDate(), x.getReceiptNo(), x.getBranch().getName(), x.getType().getLabel(),
-                        x.getType().isIncome() ? "Income" : "Client funds", x.getPayerName(),
+                        x.getType().isIncome() ? "Income" : "Client funds",
+                        x.getClient() == null ? null : x.getClient().getFullName(),
                         x.getAccount() == null ? null : x.getAccount().getAccountNo(),
                         x.getProject() == null ? null : x.getProject().getAssetLabel(), x.getAmount(), x.getMonths(),
-                        x.getPaymentMethod(), x.getReference(), x.getCapturedBy(), x.getSource(), x.isReversed() ? "Yes" : "");
+                        x.getPaymentMethod(), x.getReference(), x.getCapturedBy(), x.getSource(), x.isReversed() ? "Yes" : "",
+                        x.getPayment() == null ? null : x.getPayment().getId(), x.getId(), x.getPayerName(), x.getDescription());
             }
-            autosize(s, 15);
+            autosize(s, 19);
 
             s = wb.createSheet("Disbursements");
             header(s, st, "Date", "Branch", "Client", "Account No", "Project", "Paid To", "Amount");
@@ -259,10 +264,14 @@ public class ExcelExportService {
             header(rec, st, RETURN_RECEIPT_COLUMNS);
             Sheet exp = wb.createSheet("Expenditure");
             header(exp, st, RETURN_EXPENSE_COLUMNS);
+            CellStyle physicalNumber = wb.createCellStyle();
+            physicalNumber.setDataFormat(wb.createDataFormat().getFormat("@"));
             for (int r = 1; r <= rows; r++) {
                 Row rr = rec.createRow(r);
+                // Receipt numbers are text so leading zeros survive Excel entry and import.
+                rr.createCell(1).setCellStyle(physicalNumber);
                 for (int c : new int[] {0, 16}) rr.createCell(c).setCellStyle(st.date);
-                for (int c : new int[] {15, 17}) rr.createCell(c).setCellStyle(st.money);
+                for (int c : new int[] {15, 17, 22, 23}) rr.createCell(c).setCellStyle(st.money);
                 Row er = exp.createRow(r);
                 er.createCell(0).setCellStyle(st.date);
                 er.createCell(5).setCellStyle(st.money);
@@ -293,6 +302,7 @@ public class ExcelExportService {
             dropdown(exp, "Lists!$C$2:$C$" + (Expense.CATEGORIES.length + 1), 2, rows);
             int[] widths = {12, 11, 18, 16, 14, 15, 13, 9, 16, 12, 16, 18, 13, 16, 24, 12, 12, 11, 9, 13, 14, 24};
             for (int i = 0; i < widths.length; i++) rec.setColumnWidth(i, widths[i] * 256);
+            for (int i = 22; i < RETURN_RECEIPT_COLUMNS.length; i++) rec.setColumnWidth(i, 20 * 256);
             int[] ew = {12, 11, 22, 30, 20, 11, 14};
             for (int i = 0; i < ew.length; i++) exp.setColumnWidth(i, ew[i] * 256);
 
@@ -300,7 +310,7 @@ public class ExcelExportService {
 
             Sheet acc = wb.createSheet("Accounts");
             header(acc, st, "Account No", "Client", "Phone", "Opening Fee Paid", "Asset Type", "Asset", "Cost", "Deposited",
-                    "Status", "Loan Balance");
+                    "Status", "Loan Balance", "Project ID");
             int r = 1;
             for (AssetAccount a : accounts.findAllByOrderByOpenedDateDescIdDesc()) {
                 if (!a.getBranch().getId().equals(branchId)) continue;
@@ -312,10 +322,10 @@ public class ExcelExportService {
                 for (Project p : ps) {
                     row(acc, st, r++, a.getNumberLabel(), a.getClient().getFullName(), a.getClient().getPhone(), a.getOpeningFeePaid(),
                             p.getAssetType() == null ? null : p.getAssetType().name(), p.getAssetDescription(), p.getQuotationCost(),
-                            p.getTotalDeposited(), p.getStatus().getLabel(), p.getLoanBalance());
+                            p.getTotalDeposited(), p.getStatus().getLabel(), p.getLoanBalance(), p.getId());
                 }
             }
-            autosize(acc, 10);
+            autosize(acc, 11);
 
             Sheet help = wb.createSheet("How to fill");
             String[] lines = {
@@ -332,8 +342,11 @@ public class ExcelExportService {
                     "   A client who only wants asset finance does NOT pay the joining fee or subscriptions.",
                     "4. ACCOUNT_OPENING: write the account number you issued (e.g. " + b.getCode() + "2641ME) or leave it blank and HQ will issue one.",
                     "   If the client pays the $50 in parts, one row per payment with the same Account No.",
-                    "5. ASSET_DEPOSIT: Account No is required. For a new project put Asset Type, Asset Description, Quotation Cost and Target Date on the row.",
-                    "   If the account has more than one project (e.g. borehole and fencing), fill Asset Type so HQ knows which project it is for.",
+                    "   Split opening fee + deposit: use ONE ACCOUNT_OPENING row; Amount is the total; fill Opening Allocation, Deposit Allocation and Project ID from Accounts. Both allocations must be positive and sum to Amount. The account and project must already exist.",
+                    "5. ASSET_DEPOSIT: identify the client by Account No, National ID or their full name. For a new project fill Asset Type and an optional Asset Description; add quotation and target date when known.",
+                    "   Fill Project ID from Accounts for an existing project, or Asset Type (e.g. BOREHOLE, PIGGERY, WATER_SURVEY). HQ creates new projects on the same account.",
+                    "   Unclear deposits are posted awaiting allocation. HQ opens the receipt and chooses Allocate deposit. Move deposit transfers savings to another project on the same account, with a recorded reason.",
+                    "   WATER_SURVEY savings use ASSET_DEPOSIT. An earned survey service fee uses OTHER_INCOME. Opening fees remain separate from savings.",
                     "6. LOAN_REPAYMENT: Account No (and Asset Type if the account has more than one loan).",
                     "7. EXPENDITURE sheet: one row per payment out, with the voucher number.",
                     "8. SUMMARY sheet: type the From and To dates; it adds up your receipts and expenditure for your daily, weekly or monthly WhatsApp report.",
@@ -391,7 +404,15 @@ public class ExcelExportService {
             row.createCell(0).setCellValue(t.getLabel());
             row.createCell(1).setCellFormula("COUNTIFS(Receipts!$C$2:$C$5000,\"" + t.name() + "\"" + range + ")");
             Cell amt = row.createCell(2);
-            amt.setCellFormula("SUMIFS(Receipts!$R$2:$R$5000,Receipts!$C$2:$C$5000,\"" + t.name() + "\"" + range + ")");
+            String formula = "SUMIFS(Receipts!$R$2:$R$5000,Receipts!$C$2:$C$5000,\"" + t.name() + "\"" + range + ")";
+            String splitDeposits = "SUMIFS(Receipts!$X$2:$X$5000,Receipts!$C$2:$C$5000,\"ACCOUNT_OPENING\"" + range + ")";
+            if (t == ReceiptType.ACCOUNT_OPENING) formula += "-" + splitDeposits;
+            if (t == ReceiptType.ASSET_DEPOSIT) {
+                formula += "+" + splitDeposits;
+                row.getCell(1).setCellFormula(row.getCell(1).getCellFormula()
+                        + "+COUNTIFS(Receipts!$X$2:$X$5000,\">0\",Receipts!$C$2:$C$5000,\"ACCOUNT_OPENING\"" + range + ")");
+            }
+            amt.setCellFormula(formula);
             amt.setCellStyle(st.money);
         }
         int lastType = r - 1;

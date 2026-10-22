@@ -7,10 +7,19 @@
     <span class="red" th:if="${!p.account.active}" th:text="' · Account inactive: opening fee $' + ${p.account.openingFeeBalance} + ' due'"></span></p>
 
   <div class="actions">
+    <a class="btn orange" th:if="${!p.account.closed}" th:href="@{/accounts/{id}/projects/new(id=${p.account.id})}">+ Add another project</a>
     <a class="btn orange" th:if="${p.status.preStart or p.loanStarted}" th:href="@{/receipts/new(projectId=${p.id})}"
        th:text="${p.loanStarted} ? 'Receipt loan repayment' : 'Receipt deposit'"></a>
     <a class="btn alt" th:href="@{/projects/{id}/edit(id=${p.id})}">Edit project details</a>
   </div>
+
+  <form th:if="${p.status.name() == 'HISTORY_REVIEW'}" class="card" method="post" th:action="@{/projects/{id}/confirm-saving-history(id=${p.id})}">
+    <strong>Verify historical position</strong>
+    <p>The imported request and matched deposits are recorded. Its previous approval, disbursement and loan position remain unconfirmed.</p>
+    <label>Evidence that the project is still saving and no funds have been disbursed</label>
+    <input name="evidence" required maxlength="500">
+    <button type="submit">Confirm still saving</button>
+  </form>
 
   <div class="grid g2">
     <div class="card"><h2 style="margin-top:0">Project</h2><dl class="kv">

@@ -6,9 +6,9 @@
     · <span th:text="${a.client.saccoMember} ? 'SACCO member (' + ${a.client.category.label} + ')' : 'Not a SACCO member'"></span></p>
 
   <div class="actions">
-    <a class="btn orange" th:if="${!a.closed}" th:href="@{/accounts/{id}/projects/new(id=${a.id})}">+ Add project</a>
+    <a class="btn orange" th:if="${!a.closed}" th:href="@{/accounts/{id}/projects/new(id=${a.id})}">+ Add new project</a>
     <a class="btn" th:if="${!a.active and !a.closed}" th:href="@{/receipts/new(accountId=${a.id}, type='ACCOUNT_OPENING')}"
-       th:text="'Receipt opening fee balance ($' + ${a.openingFeeBalance} + ')'"></a>
+       th:text="'Pay opening-fee balance ($' + ${a.openingFeeBalance} + ')'"></a>
   </div>
 
   <div class="card"><dl class="kv">
@@ -33,7 +33,7 @@
       <td class="r" th:text="${p.loanBalance != null ? #numbers.formatDecimal(p.loanBalance, 1, 'COMMA', 2, 'POINT') : '-'}"></td>
       <td><a class="btn sm" th:if="${p.status.preStart or p.loanStarted}" th:href="@{/receipts/new(projectId=${p.id})}" th:text="${p.loanStarted} ? 'Repayment' : 'Deposit'"></a></td>
     </tr>
-    <tr th:if="${#lists.isEmpty(projects)}"><td colspan="9" class="muted">No project yet. Add one when the client knows what asset they want.</td></tr>
+    <tr th:if="${#lists.isEmpty(projects)}"><td colspan="9" class="muted">No project yet. Choose Add new project when the client knows what asset they want.</td></tr>
     </tbody>
   </table></div>
 
@@ -45,7 +45,9 @@
       <td th:text="${#temporals.format(r.receiptDate, 'dd/MM/yyyy')}"></td>
       <td><a th:href="@{/receipts/{id}(id=${r.id})}" th:text="${r.receiptNo}"></a></td>
       <td th:text="${r.type.label}"></td>
-      <td th:text="${r.project != null ? r.project.assetLabel : ''}"></td>
+      <td><span th:text="${r.project != null ? r.project.assetLabel : ''}"></span>
+        <span class="badge s-THRESHOLD_MET" th:if="${r.allocationPending}">Allocation pending</span>
+        <a class="btn sm alt" th:if="${r.allocatableDeposit}" th:href="@{/receipts/{id}/allocate(id=${r.id})}">Allocate / move</a></td>
       <td class="r" th:text="${#numbers.formatDecimal(r.amount, 1, 'COMMA', 2, 'POINT')}"></td>
       <td th:text="${r.paymentMethod}"></td>
       <td th:text="${r.capturedBy}"></td>

@@ -6,6 +6,8 @@
     <a class="btn alt" th:if="${r.client != null}" th:href="@{/clients/{id}(id=${r.client.id})}">Client</a>
     <a class="btn alt" th:if="${r.account != null}" th:href="@{/accounts/{id}(id=${r.account.id})}">Account</a>
     <a class="btn alt" th:if="${r.project != null}" th:href="@{/projects/{id}(id=${r.project.id})}">Project</a>
+    <a class="btn orange" th:if="${r.allocatableDeposit}" th:href="@{/receipts/{id}/allocate(id=${r.id})}"
+       th:text="${r.allocationPending} ? 'Allocate deposit' : 'Move deposit to another project'"></a>
   </div>
   <div class="receipt-slip">
     <div class="head">
@@ -21,19 +23,38 @@
       <dt th:if="${r.client}">Client no</dt><dd th:if="${r.client}" th:text="${r.client.clientNo} + (${r.client.nationalId} != null ? ' · ID ' + ${r.client.nationalId} : '')"></dd>
       <dt>For</dt><dd th:text="${r.type.label} + (${r.months} != null ? ' — ' + ${r.months} + ' month(s)' : '')"></dd>
       <dt th:if="${r.account}">Account</dt><dd th:if="${r.account}" th:text="${r.project != null ? r.project.label : r.account.numberLabel}"></dd>
-      <dt>Paid by</dt><dd th:text="${r.paymentMethod} + (${r.reference} != null ? ' · ' + ${r.reference} : '')"></dd>
+      <dt>Paid by</dt><dd th:text="${r.paymentMethod != null ? r.paymentMethod : 'Not recorded'} + (${r.reference} != null ? ' · ' + ${r.reference} : '')"></dd>
     </dl>
-    <div class="amt" th:text="'USD ' + ${#numbers.formatDecimal(r.amount, 1, 'COMMA', 2, 'POINT')}"></div>
+    <table th:if="${#lists.size(r.allocations) > 1}">
+      <thead><tr><th>Allocation</th><th>Account / project</th><th>Amount ($)</th></tr></thead>
+      <tbody><tr th:each="line : ${r.allocations}"><td th:text="${line.type.label}"></td>
+        <td th:text="${line.project != null ? line.project.label : (line.account != null ? line.account.numberLabel : 'Allocation pending')}"></td>
+        <td th:text="${line.amount}"></td></tr></tbody>
+    </table>
+    <div class="actions" th:if="${#lists.size(r.allocations) > 1}"><th:block th:each="line : ${r.allocations}">
+      <a class="btn alt" th:if="${line.allocatableDeposit}" th:href="@{/receipts/{id}/allocate(id=${line.id})}">Allocate / move deposit portion</a>
+    </th:block></div>
+    <div class="amt" th:text="'USD ' + ${#numbers.formatDecimal(r.paymentTotal, 1, 'COMMA', 2, 'POINT')}"></div>
     <th:block th:if="${r.project != null}">
       <p th:if="${!r.project.loanStarted}" class="muted" style="text-align:center"
          th:text="'Total deposited $' + ${#numbers.formatDecimal(r.project.totalDeposited, 1, 'COMMA', 2, 'POINT')} + (${r.project.minimumDeposit} != null ? ' of $' + ${#numbers.formatDecimal(r.project.minimumDeposit, 1, 'COMMA', 2, 'POINT')} + ' minimum' : '')"></p>
       <p th:if="${r.project.loanStarted}" class="muted" style="text-align:center"
          th:text="'Loan balance $' + ${#numbers.formatDecimal(r.project.loanBalance, 1, 'COMMA', 2, 'POINT')}"></p>
     </th:block>
-    <p th:if="${r.type.name() == 'ACCOUNT_OPENING'}" class="muted" style="text-align:center"
+    <p th:if="${r.type.name() == 'ACCOUNT_OPENING' and r.account != null}" class="muted" style="text-align:center"
        th:text="${r.account.active} ? 'Opening fee fully paid: account active' : 'Opening fee paid $' + ${r.account.openingFeePaid} + ' of $50; $' + ${r.account.openingFeeBalance} + ' outstanding'"></p>
-    <p>Received by: <span th:text="${r.capturedBy}"></span></p>
+    <p>Received by: <span th:text="${r.capturedBy != null ? r.capturedBy : 'Not recorded'}"></span></p>
     <p>Signature: ______________________</p>
+  </div>
+  <div th:if="${r.source == 'RECONCILED'}" class="card"><strong>Matched historical receipt</strong><p th:text="${r.description}"></p></div>
+  <div class="card" th:if="${!#lists.isEmpty(allocationHistory)}">
+    <h2>Deposit allocation history</h2>
+    <table><thead><tr><th>When</th><th>From</th><th>To</th><th>Amount</th><th>Reason</th><th>Changed by</th></tr></thead>
+      <tbody><tr th:each="change : ${allocationHistory}">
+        <td th:text="${#temporals.format(change.changedAt, 'dd/MM/yyyy HH:mm')}"></td>
+        <td th:text="${change.fromLabel}"></td><td th:text="${change.toLabel}"></td><td th:text="${change.amount}"></td>
+        <td th:text="${change.reason}"></td><td th:text="${change.changedBy}"></td>
+      </tr></tbody></table>
   </div>
   <form th:if="${!r.reversed}" class="inline card" style="margin-top:20px" method="post" th:action="@{/receipts/{id}/reverse(id=${r.id})}"
         onsubmit="return confirm('Reverse this receipt? It will stop counting in all reports.')">

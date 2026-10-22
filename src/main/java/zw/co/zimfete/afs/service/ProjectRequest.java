@@ -24,7 +24,8 @@ public class ProjectRequest {
     /** True when nothing about the asset has been filled in (so no project should be created). */
     public boolean isEmpty() {
         return assetType == null && (assetDescription == null || assetDescription.isBlank()) && quotationCost == null
-                && (initialDeposit == null || initialDeposit.signum() == 0);
+                && (initialDeposit == null || initialDeposit.signum() == 0)
+                && (depositReceiptNo == null || depositReceiptNo.isBlank());
     }
 
     public AssetType getAssetType() { return assetType; }

@@ -88,7 +88,7 @@ public class ReportService {
         for (Receipt r : rs) {
             byType.merge(r.getType(), r.getAmount(), BigDecimal::add);
             count.merge(r.getType(), 1L, Long::sum);
-            byMethod.merge(r.getPaymentMethod() == null ? "Cash" : r.getPaymentMethod(), r.getAmount(), BigDecimal::add);
+            byMethod.merge(r.getPaymentMethod() == null || r.getPaymentMethod().isBlank() ? "Not recorded" : r.getPaymentMethod(), r.getAmount(), BigDecimal::add);
         }
         Map<String, BigDecimal> byCat = new TreeMap<>();
         es.forEach(e -> byCat.merge(e.getCategory(), e.getAmount(), BigDecimal::add));

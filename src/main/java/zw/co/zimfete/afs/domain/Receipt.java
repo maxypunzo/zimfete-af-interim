@@ -9,8 +9,19 @@ import java.time.LocalDateTime;
 @Entity
 @Table(indexes = @Index(columnList = "branch_id, receiptNo"))
 public class Receipt {
+    @ManyToOne
+    private ReceiptPayment payment;
+
+    public ReceiptPayment getPayment() { return payment; }
+    public void setPayment(ReceiptPayment payment) { this.payment = payment; }
+    public java.util.List<Receipt> getAllocations() {
+        return payment == null ? java.util.List.of(this) : payment.getAllocations();
+    }
+    public BigDecimal getPaymentTotal() { return payment == null ? amount : payment.getTotal(); }
     /** Captured in this system. */
     public static final String SOURCE_MANUAL = "MANUAL";
+    /** Matched physical receipt from the documented reconstruction. */
+    public static final String SOURCE_RECONCILED = "RECONCILED";
     /** From a district return. */
     public static final String SOURCE_IMPORT = "IMPORT";
     /**
@@ -57,9 +68,12 @@ public class Receipt {
     /** Months covered, for subscriptions. */
     private Integer months;
 
+    /** Actual payer written in the receipt book, which may differ from the beneficiary. */
+    private String recordedPayer;
     private String paymentMethod;
     private String reference;
     private String capturedBy;
+    @Column(length = 4000)
     private String description;
 
     /** See the SOURCE_ constants. Receipt numbers are unique per branch for new receipts (checked on capture). */
@@ -75,6 +89,7 @@ public class Receipt {
 
     public String getSourceLabel() {
         return switch (source == null ? SOURCE_MANUAL : source) {
+            case SOURCE_RECONCILED -> "Matched historical receipt";
             case SOURCE_IMPORT -> "District return";
             case SOURCE_OPENING_BALANCE -> "B/F old register";
             case SOURCE_OLD_CASHBOOK -> "Old cash book";
@@ -83,7 +98,14 @@ public class Receipt {
     }
 
     public String getPayerName() {
-        return client != null ? client.getFullName() : description;
+        return recordedPayer != null && !recordedPayer.isBlank() ? recordedPayer
+                : client != null ? client.getFullName() : description;
+    }
+
+    public boolean isAllocationPending() { return type == ReceiptType.ASSET_DEPOSIT && project == null && !reversed; }
+    public boolean isAllocatableDeposit() {
+        return type == ReceiptType.ASSET_DEPOSIT && !reversed && account != null && !account.isClosed()
+                && !SOURCE_OPENING_BALANCE.equals(source) && !SOURCE_OLD_CASHBOOK.equals(source);
     }
 
     public Long getId() { return id; }
@@ -105,6 +127,8 @@ public class Receipt {
     public void setAmount(BigDecimal amount) { this.amount = amount; }
     public Integer getMonths() { return months; }
     public void setMonths(Integer months) { this.months = months; }
+    public String getRecordedPayer() { return recordedPayer; }
+    public void setRecordedPayer(String recordedPayer) { this.recordedPayer = recordedPayer; }
     public String getPaymentMethod() { return paymentMethod; }
     public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
     public String getReference() { return reference; }

@@ -3,6 +3,7 @@ package zw.co.zimfete.afs.web;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.security.Principal;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -22,15 +23,18 @@ public class ReceiptController {
     private final ProjectRepository projects;
     private final ReceiptService receiptService;
     private final AfsProperties props;
+    private final ReceiptAllocationService allocations;
 
     public ReceiptController(ReceiptRepository receipts, ClientRepository clients, AssetAccountRepository accounts,
-                             ProjectRepository projects, ReceiptService receiptService, AfsProperties props) {
+                             ProjectRepository projects, ReceiptService receiptService, AfsProperties props,
+                             ReceiptAllocationService allocations) {
         this.receipts = receipts;
         this.clients = clients;
         this.accounts = accounts;
         this.projects = projects;
         this.receiptService = receiptService;
         this.props = props;
+        this.allocations = allocations;
     }
 
     @GetMapping
@@ -84,7 +88,7 @@ public class ReceiptController {
         try {
             resolveLookup(form, lookup);
             Receipt r = receiptService.record(form);
-            ra.addFlashAttribute("message", "Receipt " + r.getReceiptNo() + " saved: " + r.getType().getLabel() + " $" + r.getAmount()
+            ra.addFlashAttribute("message", "Receipt " + r.getReceiptNo() + " saved: $" + r.getPaymentTotal()
                     + (r.getClient() != null ? " from " + r.getClient().getFullName() : "") + ".");
             return "redirect:/receipts/" + r.getId();
         } catch (BusinessException e) {
@@ -94,8 +98,37 @@ public class ReceiptController {
 
     @GetMapping("/{id}")
     public String view(@PathVariable Long id, Model model) {
-        model.addAttribute("r", receipts.findById(id).orElseThrow());
+        Receipt receipt = receipts.findById(id).orElseThrow();
+        model.addAttribute("r", receipt);
+        model.addAttribute("allocationHistory", allocations.history(receipt));
         return "receipts/print";
+    }
+
+    @GetMapping("/{id}/allocate")
+    public String allocationForm(@PathVariable Long id, Model model) {
+        model.addAttribute("form", new DepositAllocationRequest());
+        return showAllocation(id, model);
+    }
+
+    @PostMapping("/{id}/allocate")
+    public String allocate(@PathVariable Long id, @ModelAttribute("form") DepositAllocationRequest form,
+                           Principal principal, Model model, RedirectAttributes flash) {
+        try {
+            Receipt receipt = allocations.allocate(id, form, principal == null ? "Not recorded" : principal.getName());
+            flash.addFlashAttribute("message", "Deposit $" + receipt.getAmount() + " allocated to " + receipt.getProject().getLabel()
+                    + ". Receipt number, payment amount and cash totals are unchanged.");
+            return "redirect:/receipts/" + id;
+        } catch (BusinessException e) {
+            model.addAttribute("error", e.getMessage());
+            return showAllocation(id, model);
+        }
+    }
+
+    private String showAllocation(Long id, Model model) {
+        Receipt receipt = receipts.findById(id).orElseThrow(() -> new BusinessException("Receipt not found."));
+        model.addAttribute("r", receipt);
+        model.addAttribute("targets", allocations.targets(receipt));
+        return "receipts/allocate";
     }
 
     @PostMapping("/{id}/reverse")
@@ -113,6 +146,9 @@ public class ReceiptController {
         model.addAttribute("form", form);
         model.addAttribute("error", error);
         model.addAttribute("types", Arrays.asList(ReceiptType.values()));
+        if (form.getClientId() == null && form.getAccountId() != null) {
+            accounts.findById(form.getAccountId()).ifPresent(a -> form.setClientId(a.getClient().getId()));
+        }
         if (form.getClientId() != null) {
             Client c = clients.findById(form.getClientId()).orElse(null);
             model.addAttribute("client", c);

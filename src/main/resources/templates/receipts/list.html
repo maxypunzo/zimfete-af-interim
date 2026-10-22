@@ -1,6 +1,8 @@
 <html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Receipts', 'receipts', ~{::section})}">
 <section>
   <h1>Receipts</h1>
+  <p class="sub">Each row shows a payment allocation. A split payment shares one physical receipt number;
+    open either row to print or reverse the whole receipt.</p>
   <form class="inline card" method="get" th:action="@{/receipts}">
     <div><label>From</label><input type="date" name="from" th:value="${from}"></div>
     <div><label>To</label><input type="date" name="to" th:value="${to}"></div>
@@ -19,7 +21,10 @@
       <td th:text="${r.branch.name}"></td>
       <td th:text="${r.type.label}"></td>
       <td th:text="${r.payerName}"></td>
-      <td th:text="${r.project != null ? r.project.label : (r.account != null ? r.account.numberLabel : '')}"></td>
+      <td><span th:text="${r.project != null ? r.project.label : (r.account != null ? r.account.numberLabel : '')}"></span>
+        <span class="badge s-THRESHOLD_MET" th:if="${r.allocationPending}">Allocation pending</span>
+        <a class="btn sm alt" th:if="${r.allocatableDeposit}" th:href="@{/receipts/{id}/allocate(id=${r.id})}" th:text="${r.allocationPending} ? 'Allocate' : 'Move deposit'"></a>
+      </td>
       <td class="r" th:text="${#numbers.formatDecimal(r.amount, 1, 'COMMA', 2, 'POINT')}"></td>
       <td th:text="${r.paymentMethod}"></td>
       <td th:text="${r.capturedBy}"></td>

@@ -47,13 +47,15 @@
       <td th:text="${a.openedBy}"></td>
       <td class="r" th:text="${#numbers.formatDecimal(a.openingFeePaid, 1, 'COMMA', 2, 'POINT')}"></td>
       <td th:text="${a.statusLabel}" th:classappend="${!a.active} ? 'red'"></td>
-      <td><a class="btn sm" th:if="${!a.active and !a.closed}" th:href="@{/receipts/new(accountId=${a.id}, type='ACCOUNT_OPENING')}">Receipt opening fee balance</a></td>
+      <td><a class="btn sm" th:if="${!a.closed}" th:href="@{/accounts/{id}/projects/new(id=${a.id})}">Add project</a>
+        <a class="btn sm" th:if="${!a.active and !a.closed}" th:href="@{/receipts/new(accountId=${a.id}, type='ACCOUNT_OPENING')}">Pay opening-fee balance</a></td>
     </tr>
     <tr th:if="${#lists.isEmpty(accounts)}"><td colspan="6" class="muted">No asset finance account.</td></tr>
     </tbody>
   </table></div>
 
   <h2>Projects</h2>
+  <div class="actions" th:if="${!#lists.isEmpty(accounts)}"><a class="btn orange" th:href="@{/projects/new(clientId=${client.id})}">+ Add new project</a></div>
   <div class="table-wrap"><table>
     <thead><tr><th>Account</th><th>Asset</th><th class="r">Cost</th><th class="r">Deposited</th><th>Progress</th><th>Status</th><th class="r">Loan balance</th><th></th></tr></thead>
     <tbody>

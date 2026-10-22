@@ -49,6 +49,7 @@ class PagesRenderTest {
         r.getAccount().setOpeningFeeAmount(new BigDecimal("30"));
         r.getProject().setQuotationCost(new BigDecimal("2000"));
         r.getProject().setInitialDeposit(new BigDecimal("1000"));
+        r.getProject().setDepositReceiptNo("000123");
         r.getProject().setTargetDate(d.plusDays(5));
         r.getProject().setAssetType(AssetType.FENCING);
         Client c = clientService.register(r, "MANUAL");

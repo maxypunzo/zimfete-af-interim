@@ -14,10 +14,14 @@
           <div th:if="${!#lists.isEmpty(clientProjects)}"><label>Project (for deposits / repayments)</label>
             <select th:field="*{projectId}"><option value="">- none -</option>
               <option th:each="p : ${clientProjects}" th:value="${p.id}" th:text="${p.label} + ' · ' + ${p.status.label}"></option></select></div>
-          <div th:if="${!#lists.isEmpty(clientAccounts)}"><label>Account (for the opening fee)</label>
+          <div th:if="${!#lists.isEmpty(clientAccounts)}"><label>Account</label>
             <select th:field="*{accountId}"><option value="">- none -</option>
               <option th:each="a : ${clientAccounts}" th:value="${a.id}" th:text="${a.numberLabel} + ' · ' + ${a.statusLabel}"></option></select></div>
         </div>
+      </div>
+      <div th:if="${client != null and !#lists.isEmpty(clientAccounts)}" class="actions">
+        <a class="btn alt" th:href="@{/projects/new(clientId=${client.id}, accountId=${form.accountId})}">+ Add new project</a>
+        <span class="muted">Add the project before recording its deposit. You can enter the first deposit on the project form.</span>
       </div>
       <div th:if="${client == null}" class="form-grid">
         <div><label>Client no, national ID or account no</label><input name="lookup" th:value="${param.lookup}" autofocus required></div>
@@ -33,11 +37,20 @@
         <div><label>Date</label><input type="date" th:field="*{receiptDate}" required></div>
         <div><label>Branch</label><select th:field="*{branchId}"><option value="">(client's branch)</option>
           <option th:each="b : ${branches}" th:value="${b.id}" th:text="${b.label}"></option></select></div>
-        <div><label>Receipt book no</label><input th:field="*{receiptNo}" placeholder="blank = auto"></div>
+        <div><label>Physical receipt book no</label><input th:field="*{receiptNo}" placeholder="Required for deposits and split payments"></div>
         <div><label>Payment method</label><select th:field="*{paymentMethod}"><option th:each="p : ${paymentMethods}" th:value="${p}" th:text="${p}"></option></select></div>
         <div><label>Reference (EcoCash / bank ref)</label><input th:field="*{reference}"></div>
         <div><label>Captured by</label><input th:field="*{capturedBy}"></div>
         <div><label>Description / payer (other income)</label><input th:field="*{description}"></div>
+      </div>
+    </fieldset>
+    <fieldset><legend>Split this payment (optional)</legend>
+      <p>To pay an existing account's opening-fee balance and deposit on its project using one physical receipt,
+        enter both allocations below. Amount above is the total payment. Select the account and project above.
+        Leave both fields blank for a single-purpose receipt.</p>
+      <div class="form-grid">
+        <div><label>Opening-fee allocation ($)</label><input type="number" min="0.01" step="0.01" th:field="*{openingAllocation}"></div>
+        <div><label>Project deposit allocation ($)</label><input type="number" min="0.01" step="0.01" th:field="*{depositAllocation}"></div>
       </div>
     </fieldset>
     <div class="actions"><button type="submit" class="orange">Save receipt</button></div>

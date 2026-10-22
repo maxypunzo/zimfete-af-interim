@@ -1,0 +1,29 @@
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Allocate deposit', 'receipts', ~{::section})}">
+<section>
+  <h1>Allocate or move a deposit</h1>
+  <p>Receipt <strong th:text="${r.receiptNo}"></strong> · <span th:text="${r.payerName}"></span>
+    · Deposit $<strong th:text="${r.amount}"></strong></p>
+  <p>Current project: <strong th:text="${r.project != null ? r.project.label : 'Awaiting allocation'}"></strong></p>
+  <p>The whole deposit allocation moves to one project on this account. Its receipt number, date and payment amount stay the same.
+    Any opening-fee portion of a split receipt stays unchanged. Record the client's reason for changing projects.</p>
+  <p>Only savings-stage projects can receive the deposit here. Review approved, historical or disbursed projects before making changes.</p>
+  <form th:if="${r.allocatableDeposit}" method="post" th:action="@{/receipts/{id}/allocate(id=${r.id})}" th:object="${form}">
+    <fieldset><legend>Destination on this account</legend>
+      <label><input type="radio" th:field="*{createProject}" value="false"> Use an existing project</label>
+      <select th:field="*{projectId}"><option value="">- choose project -</option>
+        <option th:each="p : ${targets}" th:value="${p.id}" th:text="${p.assetLabel} + ' · ' + ${p.status.label}"></option>
+      </select>
+      <p class="muted" th:if="${#lists.isEmpty(targets)}">No other savings-stage projects are available. You can create one below.</p>
+      <label><input type="radio" th:field="*{createProject}" value="true"> Create a new project instead (leave the existing-project selection blank)</label>
+      <div class="form-grid">
+        <div><label>New project type</label><select th:field="*{assetType}"><option value="">- choose -</option>
+          <option th:each="t : ${assetTypes}" th:value="${t}" th:text="${t.label}"></option></select></div>
+        <div><label>New project description (optional)</label><input th:field="*{assetDescription}"></div>
+      </div>
+    </fieldset>
+    <div><label>Reason / client instruction</label><textarea th:field="*{reason}" required maxlength="1000" rows="3"></textarea></div>
+    <div class="actions"><button type="submit" class="orange">Save allocation</button><a class="btn alt" th:href="@{/receipts/{id}(id=${r.id})}">Cancel</a></div>
+  </form>
+  <p th:unless="${r.allocatableDeposit}" class="flash err">This receipt is not an available deposit on a verified open account. Confirm its ownership or review the receipt before allocating it.</p>
+</section>
+</html>

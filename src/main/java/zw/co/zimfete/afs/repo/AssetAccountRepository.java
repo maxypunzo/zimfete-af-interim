@@ -9,6 +9,9 @@ import org.springframework.data.repository.query.Param;
 import zw.co.zimfete.afs.domain.AssetAccount;
 
 public interface AssetAccountRepository extends JpaRepository<AssetAccount, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from AssetAccount a where a.id = :id")
+    Optional<AssetAccount> findForPayment(@Param("id") Long id);
     Optional<AssetAccount> findByAccountNoIgnoreCase(String accountNo);
 
     boolean existsByAccountNoIgnoreCase(String accountNo);

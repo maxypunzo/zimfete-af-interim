@@ -33,6 +33,11 @@ public class ClientService {
 
     @Transactional
     public Client register(RegistrationRequest req, String source) {
+        if (!req.isJoinSacco() && (!isBlank(req.getMembership().getJoiningReceiptNo()) || !isBlank(req.getMembership().getSubsReceiptNo())))
+            throw new BusinessException("Select SACCO enrolment to record membership payments, or clear their receipt numbers.");
+        if (!req.isOpenAccount() && (orPayment(req.getProject().getInitialDeposit())
+                || !isBlank(req.getProject().getDepositReceiptNo()) || !isBlank(req.getAccount().getOpeningReceiptNo())))
+            throw new BusinessException("Select Open asset finance account to record its payment, or clear the payment fields.");
         if (isBlank(req.getFirstName())) throw new BusinessException("Name is required.");
         String nid = normaliseId(req.getNationalId());
         if (nid != null) {
@@ -83,9 +88,17 @@ public class ClientService {
         return c;
     }
 
+    private static boolean orPayment(java.math.BigDecimal amount) {
+        return amount != null && amount.signum() != 0;
+    }
+
     /** Makes a veteran-community client a SACCO member and receipts what they paid. */
     @Transactional
     public Client enrol(Long clientId, MembershipRequest req, String source) {
+        if (!req.isPayJoiningFee() && !isBlank(req.getJoiningReceiptNo()))
+            throw new BusinessException("Select joining-fee payment or clear its receipt number.");
+        if ((req.getSubsMonths() == null || req.getSubsMonths() <= 0) && !isBlank(req.getSubsReceiptNo()))
+            throw new BusinessException("Enter subscription months or clear the subscription receipt number.");
         Client c = get(clientId);
         if (c.isSaccoMember()) throw new BusinessException(c.getFullName() + " is already a SACCO member.");
         MemberCategory cat = req.getCategory() != null ? req.getCategory() : c.getCategory();

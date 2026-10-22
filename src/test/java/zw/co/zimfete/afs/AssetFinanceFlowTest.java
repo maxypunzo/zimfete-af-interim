@@ -46,6 +46,7 @@ class AssetFinanceFlowTest {
         r.getProject().setAssetType(AssetType.BOREHOLE);
         r.getProject().setQuotationCost(new BigDecimal(cost));
         r.getProject().setInitialDeposit(new BigDecimal(deposit));
+        if (new BigDecimal(deposit).signum() > 0) r.getProject().setDepositReceiptNo("INITIAL-" + r.getFirstName());
         return r;
     }
 
@@ -128,6 +129,7 @@ class AssetFinanceFlowTest {
         fence.setAssetType(AssetType.FENCING);
         fence.setQuotationCost(new BigDecimal("1000"));
         fence.setInitialDeposit(new BigDecimal("500"));
+        fence.setDepositReceiptNo("FENCE-INITIAL");
         projectService.create(a.getId(), fence, "MANUAL");
 
         assertThat(projects.findByAccountIdOrderByIdAsc(a.getId())).hasSize(2)
@@ -212,6 +214,7 @@ class AssetFinanceFlowTest {
 
     private Receipt post(Project p, ReceiptType type, String amount) {
         ReceiptRequest r = new ReceiptRequest();
+        r.setReceiptNo(java.util.UUID.randomUUID().toString());
         r.setProjectId(p.getId());
         r.setType(type);
         r.setAmount(new BigDecimal(amount));

@@ -14,18 +14,36 @@
   <form class="inline card" method="get" th:action="@{/register}" th:if="${tab != 'membership'}">
     <input type="hidden" name="tab" th:value="${tab}">
     <div><label>Branch</label><select th:replace="~{fragments :: branchFilter(${branchId}, 'All branches')}"></select></div>
-    <th:block th:if="${tab == 'accounts' or tab == 'deposits'}">
-      <div><label th:text="${tab == 'accounts'} ? 'Opened from' : 'Paid from'">From</label><input type="date" name="from" th:value="${from}"></div>
+    <th:block th:if="${!depositSummary}">
+      <div><label>From</label><input type="date" name="from" th:value="${from}"></div>
       <div><label>To</label><input type="date" name="to" th:value="${to}"></div>
     </th:block>
-    <div th:if="${tab == 'accounts'}"><label><input type="checkbox" name="view" value="inactive" th:checked="${view == 'inactive'}"> Only inactive (opening fee due)</label></div>
-    <div th:if="${tab == 'projects'}"><label>Status</label><select name="status"><option value="">All</option>
-      <option th:each="s : ${statuses}" th:value="${s}" th:text="${s.label}" th:selected="${s == status}"></option></select></div>
+    <div th:if="${tab == 'accounts'}"><label>Accounts</label><select name="view">
+      <option value="">All accounts</option><option value="inactive" th:selected="${view == 'inactive'}">Inactive accounts</option>
+    </select></div>
+    <div th:if="${tab == 'projects'}"><label>Status</label><select name="status"><option value="">All statuses</option>
+      <option th:each="s : ${statuses}" th:value="${s}" th:text="${s.label}" th:selected="${s == status}"></option>
+    </select></div>
+    <div th:if="${tab == 'deposits'}"><label>View</label><select name="view">
+      <option value="summary" th:selected="${depositSummary}">Client project totals</option>
+      <option value="receipts" th:selected="${!depositSummary}">Individual receipts</option>
+    </select></div>
+    <div th:if="${depositSummary}"><label>Assessment</label><select name="assessment">
+      <option value="all" th:selected="${assessment == 'all'}">All client projects with deposits</option>
+      <option value="ready" th:selected="${assessment == 'ready'}">Ready for assessment (at least 30%)</option>
+      <option value="below" th:selected="${assessment == 'below'}">Below 30%</option>
+      <option value="missing" th:selected="${assessment == 'missing'}">Quotation needed</option>
+      <option value="history" th:selected="${assessment == 'history'}">Historical projects needing review</option>
+    </select></div>
     <div th:if="${tab == 'deposits'}"><label>Asset</label><select name="assetType"><option value="">All</option>
       <option th:each="t : ${assetTypes}" th:value="${t}" th:text="${t.label}" th:selected="${t == assetType}"></option></select></div>
     <div th:if="${tab == 'projects'}"><label><input type="checkbox" name="view" value="due" th:checked="${view == 'due'}"> Only due / overdue</label></div>
     <button type="submit">Filter</button>
   </form>
+
+  <div class="actions" th:if="${tab == 'projects' or tab == 'accounts'}">
+    <a class="btn orange" th:href="@{/projects/new(branchId=${branchId})}">+ Add new project</a>
+  </div>
 
   <!-- ACCOUNTS -->
   <th:block th:if="${tab == 'accounts'}">
@@ -38,7 +56,7 @@
     </div>
     <h2>Accounts</h2>
     <div class="table-wrap"><table>
-      <thead><tr><th>Account</th><th>Opened</th><th>Opened by</th><th>Branch</th><th>Client</th><th>Phone</th><th>Ward</th><th>Member?</th><th class="r">Opening fee paid</th><th>Status</th></tr></thead>
+      <thead><tr><th>Account</th><th>Opened</th><th>Opened by</th><th>Branch</th><th>Client</th><th>Phone</th><th>Ward</th><th>Member?</th><th class="r">Opening fee paid</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>
       <tr th:each="a : ${accounts}">
         <td><a th:href="@{/accounts/{id}(id=${a.id})}" th:text="${a.numberLabel}"></a></td>
@@ -51,6 +69,7 @@
         <td th:text="${a.client.saccoMember} ? ${a.client.category.shortLabel} : ''"></td>
         <td class="r" th:text="${#numbers.formatDecimal(a.openingFeePaid, 1, 'COMMA', 2, 'POINT')}"></td>
         <td th:text="${a.statusLabel}" th:classappend="${!a.active} ? 'red'"></td>
+        <td><a class="btn sm" th:if="${!a.closed}" th:href="@{/accounts/{id}/projects/new(id=${a.id})}">Add project</a></td>
       </tr>
       </tbody>
     </table></div>
@@ -58,19 +77,65 @@
 
   <!-- DEPOSITS -->
   <th:block th:if="${tab == 'deposits'}">
-    <div class="table-wrap"><table>
+    <th:block th:if="${depositSummary}">
+      <h2>Client project deposit totals</h2>
+      <p class="sub">Current cumulative deposits, one row per client project. Date filters apply only to individual receipts.
+        At least 30% of the quoted project cost qualifies for assessment; financing still requires the applicable minimum deposit and approval.</p>
+      <p class="muted">Opening fees and repayments are excluded. Deposits awaiting project allocation appear under Individual receipts.</p>
+      <div class="card">
+        <p>For the selected branch and asset: <strong th:text="${branchProjectCount}"></strong> projects with deposits;
+          <a th:href="@{/register(tab='deposits',branchId=${branchId},assetType=${assetType},assessment='ready')}"><strong th:text="${branchReadyCount}"></strong> ready</a>;
+          <a th:href="@{/register(tab='deposits',branchId=${branchId},assetType=${assetType},assessment='below')}"><strong th:text="${branchBelowCount}"></strong> below 30%</a>;
+          <a th:href="@{/register(tab='deposits',branchId=${branchId},assetType=${assetType},assessment='missing')}"><strong th:text="${branchMissingCount}"></strong> need quotations</a>;
+          <a th:href="@{/register(tab='deposits',branchId=${branchId},assetType=${assetType},assessment='history')}"><strong th:text="${branchHistoryCount}"></strong> need history review</a>.
+        </p>
+        <p th:if="${branchHistoryCount > 0}">Historical projects appear in the totals but cannot be marked ready until their saving/loan history is confirmed. Open the project to review it.</p>
+        <p th:if="${#lists.isEmpty(depositRows)}">No projects meet the current assessment filter.
+          <a th:href="@{/register(tab='deposits',branchId=${branchId},assetType=${assetType},assessment='all')}">Show all projects with deposits</a> or
+          <a th:href="@{/register(tab='deposits',branchId=${branchId},view='receipts')}">check individual receipts and deposits awaiting allocation</a>.
+          Approved, running, completed, cancelled or closed-account projects do not qualify for a new assessment.
+        </p>
+      </div>
+      <p><strong th:text="${depositClientCount}"></strong> client(s) across <strong th:text="${#lists.size(depositRows)}"></strong> project(s);
+        <strong th:text="${assessmentCount}"></strong> ready for assessment in this selection.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Client</th><th>Branch</th><th>Phone</th><th>Ward</th><th>Village</th><th>Account</th><th>Project</th>
+          <th class="r">Quotation</th><th class="r">Total deposited</th><th class="r">% of cost</th>
+          <th class="r">30% target</th><th class="r">Still needed to 30%</th><th>Assessment</th></tr></thead>
+        <tbody>
+          <tr th:each="r : ${depositRows}">
+            <td><a th:href="@{/clients/{id}(id=${r.project.client.id})}" th:text="${r.project.client.fullName}"></a></td>
+            <td th:text="${r.project.branch.name}"></td><td th:text="${r.project.client.phone}"></td>
+            <td th:text="${r.project.client.ward}"></td><td th:text="${r.project.client.village}"></td>
+            <td><a th:href="@{/accounts/{id}(id=${r.project.account.id})}" th:text="${r.project.account.numberLabel}"></a></td>
+            <td><a th:href="@{/projects/{id}(id=${r.project.id})}" th:text="${r.project.assetLabel}"></a></td>
+            <td class="r" th:text="${r.project.quotationCost != null ? #numbers.formatDecimal(r.project.quotationCost, 1, 'COMMA', 2, 'POINT') : '-'}"></td>
+            <td class="r" th:text="${#numbers.formatDecimal(r.deposited, 1, 'COMMA', 2, 'POINT')}"></td>
+            <td class="r" th:text="${r.percent != null ? #numbers.formatDecimal(r.percent, 1, 'COMMA', 2, 'POINT') + '%' : '-'}"></td>
+            <td class="r" th:text="${r.assessmentTarget != null ? #numbers.formatDecimal(r.assessmentTarget, 1, 'COMMA', 2, 'POINT') : '-'}"></td>
+            <td class="r" th:text="${r.shortfall != null ? #numbers.formatDecimal(r.shortfall, 1, 'COMMA', 2, 'POINT') : '-'}"></td>
+            <td><strong th:if="${r.eligible}" th:text="${r.assessmentStatus}"></strong><span th:unless="${r.eligible}" th:text="${r.assessmentStatus}"></span>
+              <a th:if="${r.project.status.name() == 'HISTORY_REVIEW'}" th:href="@{/projects/{id}(id=${r.project.id})}">Review project</a></td>
+          </tr>
+          <tr th:if="${#lists.isEmpty(depositRows)}"><td colspan="13">No client projects match these filters.</td></tr>
+          <tr class="total"><td colspan="8">Total deposits in this selection</td><td class="r" th:text="${#numbers.formatDecimal(total, 1, 'COMMA', 2, 'POINT')}"></td><td colspan="4"></td></tr>
+        </tbody>
+      </table></div>
+    </th:block>
+    <div class="table-wrap" th:if="${!depositSummary}"><table>
       <thead><tr><th>Date</th><th>Receipt</th><th>Branch</th><th>Client</th><th>Phone</th><th>Ward</th><th>Account</th><th>Project</th><th class="r">Quotation</th><th class="r">Amount</th></tr></thead>
       <tbody>
       <tr th:each="r : ${deposits}">
         <td th:text="${#temporals.format(r.receiptDate, 'dd/MM/yyyy')}"></td>
         <td><a th:href="@{/receipts/{id}(id=${r.id})}" th:text="${r.receiptNo}"></a></td>
         <td th:text="${r.branch.name}"></td>
-        <td th:text="${r.client.fullName}"></td>
-        <td th:text="${r.client.phone}"></td>
-        <td th:text="${r.client.ward}"></td>
-        <td><a th:href="@{/accounts/{id}(id=${r.account.id})}" th:text="${r.account.numberLabel}"></a></td>
-        <td><a th:href="@{/projects/{id}(id=${r.project.id})}" th:text="${r.project.assetLabel}"></a></td>
-        <td class="r" th:text="${r.project.quotationCost != null ? #numbers.formatDecimal(r.project.quotationCost, 1, 'COMMA', 2, 'POINT') : '-'}"></td>
+        <td th:text="${r.client != null ? r.client.fullName : r.payerName}"></td>
+        <td th:text="${r.client != null ? r.client.phone : ''}"></td>
+        <td th:text="${r.client != null ? r.client.ward : ''}"></td>
+        <td><span th:if="${r.account == null}">Allocation pending</span><a th:if="${r.account != null}" th:href="@{/accounts/{id}(id=${r.account.id})}" th:text="${r.account.numberLabel}"></a></td>
+        <td><span th:if="${r.project == null}">Allocation pending</span><a th:if="${r.project != null}" th:href="@{/projects/{id}(id=${r.project.id})}" th:text="${r.project.assetLabel}"></a>
+          <a class="btn sm alt" th:if="${r.allocatableDeposit}" th:href="@{/receipts/{id}/allocate(id=${r.id})}" th:text="${r.allocationPending} ? 'Allocate' : 'Move deposit'"></a></td>
+        <td class="r" th:text="${r.project != null and r.project.quotationCost != null ? #numbers.formatDecimal(r.project.quotationCost, 1, 'COMMA', 2, 'POINT') : '-'}"></td>
         <td class="r" th:text="${#numbers.formatDecimal(r.amount, 1, 'COMMA', 2, 'POINT')}"></td>
       </tr>
       <tr class="total"><td colspan="9" th:text="${#lists.size(deposits)} + ' deposit(s)'"></td><td class="r" th:text="${#numbers.formatDecimal(total, 1, 'COMMA', 2, 'POINT')}"></td></tr>

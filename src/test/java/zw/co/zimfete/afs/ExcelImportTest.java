@@ -10,12 +10,17 @@ import org.apache.poi.ss.usermodel.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.annotation.DirtiesContext;
 import zw.co.zimfete.afs.domain.*;
 import zw.co.zimfete.afs.repo.*;
 import zw.co.zimfete.afs.service.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:district-import-test;DB_CLOSE_DELAY=-1")
+@AutoConfigureMockMvc
+@WithMockUser
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ExcelImportTest {
     @Autowired ExcelExportService export;
@@ -24,6 +29,102 @@ class ExcelImportTest {
     @Autowired AssetAccountRepository accounts;
     @Autowired ProjectRepository projects;
     @Autowired ClientRepository clients;
+    @Autowired ReceiptRepository receipts;
+    @Autowired ReceiptAllocationService allocation;
+    @Autowired ReceiptAllocationChangeRepository changes;
+    @Autowired MockMvc mvc;
+
+    @Test
+    void acceptsClerksFirstNameTypoAndProfileHeadings() throws Exception {
+        Branch branch = branches.findByCode("MTK").orElseThrow();
+        byte[] filled;
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(export.districtReturnTemplate(branch.getId())))) {
+            Sheet sheet = wb.getSheet("Receipts");
+            Row header = sheet.getRow(0);
+            header.getCell(3).setCellValue("Fisrt name ");
+            header.getCell(6).setCellValue("contact");
+            header.getCell(10).setCellValue("District /location");
+            header.getCell(20).setCellValue("AFC name ");
+            row(sheet, 1, LocalDate.now().toString(), "MTK-HEADER-TEST", "JOINING_FEE", "Header", "Testpayer",
+                    null, "0772000000", "Female", "Test village", "3", "Mutoko District", "WAR_COLLABORATOR",
+                    null, null, null, null, null, 10, null, "Cash", "Test clerk");
+            ByteArrayOutputStream out = new ByteArrayOutputStream(); wb.write(out); filled = out.toByteArray();
+        }
+        var result = importer.importReturn(new ByteArrayInputStream(filled), branch.getId());
+        assertThat(result.getPosted()).as(result.rows().toString()).isEqualTo(1);
+        Client client = clients.findByBranchAndFullName(branch.getId(), "Header Testpayer").get(0);
+        assertThat(client.getPhone()).isEqualTo("0772000000");
+        assertThat(client.getDistrict()).isEqualTo("Mutoko District");
+        assertThat(client.isJoiningFeePaid()).isTrue();
+        assertThat(receipts.findByBranchIdAndReceiptNoIgnoreCaseOrderByIdAsc(branch.getId(), "MTK-HEADER-TEST").get(0).getCapturedBy()).isEqualTo("Test clerk");
+        assertThat(importer.importReturn(new ByteArrayInputStream(filled), branch.getId()).getSkipped()).isEqualTo(1);
+    }
+
+    @Test
+    void createsSeparateProjectsAndMovesSavingsWithoutDuplicatingCash() throws Exception {
+        Branch branch = branches.findByCode("MDZ").orElseThrow();
+        byte[] filled;
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(export.districtReturnTemplate(branch.getId())))) {
+            Sheet sheet = wb.getSheet("Receipts");
+            String[] types = {"ACCOUNT_OPENING", "ASSET_DEPOSIT", "ASSET_DEPOSIT", "ASSET_DEPOSIT"};
+            String[] assets = {null, "WATER_SURVEY", "PIGGERY", "BOREHOLE"};
+            int[] amounts = {50, 20, 100, 700};
+            for (int i = 0; i < 4; i++) {
+                row(sheet, i + 1, LocalDate.now().toString(), "000" + (i + 1), types[i], "MP", "Importtest",
+                        null, null, null, null, null, null, null, null, assets[i], null,
+                        i == 3 ? Integer.valueOf(1400) : i == 2 ? Integer.valueOf(1600) : null, null, amounts[i]);
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream(); wb.write(out); filled = out.toByteArray();
+        }
+        var result = importer.importReturn(new ByteArrayInputStream(filled), branch.getId());
+        assertThat(result.getPosted()).as(result.rows().toString()).isEqualTo(4);
+        Client client = clients.findByBranchAndFullName(branch.getId(), "MP Importtest").get(0);
+        var clientAccounts = accounts.findByClientIdOrderByOpenedDateDesc(client.getId());
+        assertThat(clientAccounts).hasSize(1);
+        var ps = projects.findByAccountIdOrderByIdAsc(clientAccounts.get(0).getId());
+        assertThat(ps).extracting(Project::getAssetType).containsExactly(AssetType.WATER_SURVEY, AssetType.PIGGERY, AssetType.BOREHOLE);
+        assertThat(ps).extracting(p -> p.getTotalDeposited().intValueExact()).containsExactly(20, 100, 700);
+        assertThat(ps.get(2).getStatus()).isEqualTo(ProjectStatus.THRESHOLD_MET);
+        Receipt deposit = receipts.findByBranchIdAndReceiptNoIgnoreCaseOrderByIdAsc(branch.getId(), "0004").get(0);
+        long count = receipts.count();
+        DepositAllocationRequest move = new DepositAllocationRequest();
+        move.setProjectId(ps.get(1).getId()); move.setReason("Client chose piggery first");
+        allocation.allocate(deposit.getId(), move, "test-clerk");
+        var updated = projects.findByAccountIdOrderByIdAsc(clientAccounts.get(0).getId());
+        assertThat(updated).extracting(p -> p.getTotalDeposited().intValueExact()).containsExactly(20, 800, 0);
+        assertThat(updated.get(1).getStatus()).isEqualTo(ProjectStatus.THRESHOLD_MET);
+        assertThat(updated.get(2).getStatus()).isEqualTo(ProjectStatus.SAVING);
+        assertThat(receipts.count()).isEqualTo(count);
+        assertThat(changes.findByReceiptIdOrderByIdDesc(deposit.getId())).hasSize(1);
+        var repeated = importer.importReturn(new ByteArrayInputStream(filled), branch.getId());
+        assertThat(repeated.getSkipped()).as(repeated.rows().toString()).isEqualTo(4);
+        assertThat(projects.findById(ps.get(1).getId()).orElseThrow().getTotalDeposited()).isEqualByComparingTo("800");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/receipts/" + deposit.getId() + "/allocate"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/receipts/" + deposit.getId()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        move.setReason(" ");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> allocation.allocate(deposit.getId(), move, "test-clerk"))
+                .hasMessageContaining("reason");
+
+        byte[] unclear;
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(export.districtReturnTemplate(branch.getId())))) {
+            row(wb.getSheet("Receipts"), 1, LocalDate.now().toString(), "0005", "ASSET_DEPOSIT", "MP", "Importtest",
+                    null, null, null, null, null, null, null, null, null, null, null, null, 75);
+            ByteArrayOutputStream out = new ByteArrayOutputStream(); wb.write(out); unclear = out.toByteArray();
+        }
+        var pending = importer.importReturn(new ByteArrayInputStream(unclear), branch.getId());
+        assertThat(pending.getPosted()).as(pending.rows().toString()).isEqualTo(1);
+        assertThat(pending.getPendingAllocations()).isEqualTo(1);
+        Receipt unallocated = receipts.findByBranchIdAndReceiptNoIgnoreCaseOrderByIdAsc(branch.getId(), "0005").get(0);
+        assertThat(unallocated.getProject()).isNull();
+        DepositAllocationRequest create = new DepositAllocationRequest();
+        create.setCreateProject(true); create.setAssetType(AssetType.FENCING); create.setReason("Client clarified fencing");
+        Receipt assigned = allocation.allocate(unallocated.getId(), create, "test-clerk");
+        assertThat(assigned.getProject().getAssetType()).isEqualTo(AssetType.FENCING);
+        assertThat(projects.findById(assigned.getProject().getId()).orElseThrow().getTotalDeposited()).isEqualByComparingTo("75");
+        assertThat(receipts.count()).isEqualTo(count + 1);
+    }
 
     @Test
     void districtReturnRoundTripAndReimportIsSkipped() throws Exception {
@@ -109,6 +210,8 @@ class ExcelImportTest {
             e.getCell(0).setCellValue(d);
             e.getCell(5).setCellValue(5);
             Sheet sum = wb.getSheet("Summary");
+            sum.getRow(2).getCell(1).removeFormula();
+            sum.getRow(3).getCell(1).removeFormula();
             sum.getRow(2).getCell(1).setCellValue(d);
             sum.getRow(3).getCell(1).setCellValue(d);
             FormulaEvaluator ev = wb.getCreationHelper().createFormulaEvaluator();

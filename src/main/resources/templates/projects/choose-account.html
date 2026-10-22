@@ -1,0 +1,22 @@
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Add project', 'register', ~{::section})}">
+<section>
+  <h1>Add a project</h1>
+  <p class="sub">Choose the client's existing account. You can add its first project or save towards another asset on the same account.</p>
+  <form th:if="${!#lists.isEmpty(accounts)}" class="card" method="get" th:action="@{/projects/new}">
+    <input th:if="${clientId != null}" type="hidden" name="clientId" th:value="${clientId}">
+    <input th:if="${branchId != null}" type="hidden" name="branchId" th:value="${branchId}">
+    <label for="accountId">Existing asset finance account</label>
+    <select id="accountId" name="accountId" required>
+      <option value="">- choose account -</option>
+      <option th:each="a : ${accounts}" th:value="${a.id}" th:text="${a.client.fullName} + ' · ' + ${a.client.clientNo} + ' · ' + ${a.numberLabel} + ' · ' + ${a.branch.name}"></option>
+    </select>
+    <div class="actions"><button type="submit" class="orange">Continue to project details</button></div>
+  </form>
+  <div th:if="${#lists.isEmpty(accounts)}" class="card">
+    <p>No open asset finance accounts are available for this selection.</p>
+    <a class="btn" th:if="${clientId != null}" th:href="@{/clients/{id}/open-account(id=${clientId})}">Open an account for this client</a>
+    <a class="btn" th:if="${clientId == null}" th:href="@{/clients}">Choose a client to open an account</a>
+  </div>
+  <a class="btn alt" th:href="@{/register(tab='projects', branchId=${branchId})}">Back to projects</a>
+</section>
+</html>

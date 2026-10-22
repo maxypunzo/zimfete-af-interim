@@ -20,6 +20,14 @@ public class SecurityConfig {
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http.authorizeHttpRequests(a -> a.requestMatchers("/css/**", "/logo.png", "/login").permitAll().anyRequest().authenticated())
                 .formLogin(f -> f.loginPage("/login").defaultSuccessUrl("/", false).permitAll())
+                .exceptionHandling(e -> e.accessDeniedHandler((request, response, denied) -> {
+                    if ("POST".equals(request.getMethod()) && (request.getServletPath().equals("/import")
+                            || request.getServletPath().equals("/import/old-register"))
+                            && denied instanceof org.springframework.security.web.csrf.CsrfException) {
+                        request.getSession().setAttribute("districtUploadError", "The upload was not imported because your session or security token expired. Refresh this page, select the branch and file, and upload again.");
+                        response.sendRedirect(request.getContextPath() + "/import");
+                    } else response.sendError(403, "Access denied");
+                }))
                 .logout(l -> l.logoutSuccessUrl("/login?logout").permitAll());
         return http.build();
     }

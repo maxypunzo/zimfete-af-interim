@@ -52,7 +52,10 @@
         <div><label>Quotation / project cost ($)</label><input type="number" step="0.01" min="0" th:field="*{project.quotationCost}"></div>
         <div><label>Target start date</label><input type="date" th:field="*{project.targetDate}"></div>
         <div><label>First deposit today ($)</label><input type="number" step="0.01" min="0" th:field="*{project.initialDeposit}"></div>
-        <div><label>Deposit receipt no</label><input th:field="*{project.depositReceiptNo}" placeholder="blank = auto"></div>
+        <div><label>Physical deposit receipt number</label>
+          <input th:field="*{project.depositReceiptNo}"
+                 placeholder="Required when a deposit is entered">
+        </div>
       </div>
     </fieldset>
     <div class="actions"><button type="submit" class="orange">Save client and receipts</button><a class="btn alt" th:href="@{/clients}">Cancel</a></div>

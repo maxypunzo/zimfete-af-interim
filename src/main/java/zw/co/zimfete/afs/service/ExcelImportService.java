@@ -23,7 +23,14 @@ import zw.co.zimfete.afs.repo.*;
 public class ExcelImportService {
     public enum Outcome { POSTED, SKIPPED, ERROR }
 
-    public record RowResult(String sheet, int row, Outcome outcome, String message) {
+    public record RowResult(String sheet, int row, Outcome outcome, String message, boolean needsAllocation, Long receiptId,
+                            String client, String reference) {
+        public RowResult(String sheet, int row, Outcome outcome, String message) {
+            this(sheet, row, outcome, message, false, null);
+        }
+        public RowResult(String sheet, int row, Outcome outcome, String message, boolean needsAllocation, Long receiptId) {
+            this(sheet, row, outcome, message, needsAllocation, receiptId, null, null);
+        }
     }
 
     public record ImportResult(List<RowResult> rows) {
@@ -34,6 +41,8 @@ public class ExcelImportService {
         public long getPosted() { return count(Outcome.POSTED); }
         public long getSkipped() { return count(Outcome.SKIPPED); }
         public long getErrors() { return count(Outcome.ERROR); }
+        public long getPendingAllocations() { return rows.stream().filter(RowResult::needsAllocation).count(); }
+        public List<RowResult> getAttentionRows() { return rows.stream().filter(r -> r.outcome() == Outcome.ERROR).toList(); }
     }
 
     private static final List<DateTimeFormatter> DATE_FORMATS = List.of(
@@ -74,8 +83,14 @@ public class ExcelImportService {
         Branch branch = branches.findById(branchId).orElseThrow(() -> new BusinessException("Choose the branch the return is from."));
         List<RowResult> results = new ArrayList<>();
         try (Workbook wb = WorkbookFactory.create(in)) {
-            Sheet rec = wb.getSheet("Receipts");
-            Sheet exp = wb.getSheet("Expenditure");
+            Sheet rec = namedSheet(wb, "Receipts");
+            Sheet exp = namedSheet(wb, "Expenditure");
+            if (rec == null) {
+                List<Sheet> candidates = new ArrayList<>();
+                for (Sheet s : wb) if (s != exp && hasReceiptHeaders(columns(s))) candidates.add(s);
+                if (candidates.size() > 1) throw new BusinessException("More than one sheet looks like receipts. Name the intended sheet Receipts.");
+                if (candidates.size() == 1) rec = candidates.get(0);
+            }
             Sheet lists = wb.getSheet(ExcelExportService.BRANCH_CELL_SHEET);
             if (lists != null && lists.getRow(1) != null) {
                 String code = text(lists.getRow(1), ExcelExportService.BRANCH_CELL_COL);
@@ -88,16 +103,20 @@ public class ExcelImportService {
             if (rec != null) {
                 Map<String, Integer> cols = columns(rec);
                 // oldest first so members and accounts exist before their later receipts
+                if (!hasReceiptHeaders(cols)) throw new BusinessException("The receipts sheet needs Date, Receipt No, Type (or For / Purpose), and Amount columns. Use the district return template.");
                 List<Row> rows = dataRows(rec);
+                int firstHeader = headerRow(rec);
+                rows.removeIf(r -> r.getRowNum() <= firstHeader);
                 rows.sort(Comparator.comparing((Row r) -> Optional.ofNullable(safeDate(r, cols.get("date"))).orElse(LocalDate.MAX))
-                        .thenComparing(r -> typeOrder(text(r, cols.get("type")))));
-                for (Row r : rows) results.add(run("Receipts", r, () -> receiptRow(branch, r, cols)));
+                        .thenComparing(r -> typeOrder(text(r, cols.get("type")))).thenComparingInt(Row::getRowNum));
+                for (Row r : rows) results.add(identified(run("Receipts", r, () -> receiptRow(branch, r, cols)), r, cols));
             }
             if (exp != null) {
                 Map<String, Integer> cols = columns(exp);
-                for (Row r : dataRows(exp)) results.add(run("Expenditure", r, () -> expenseRow(branch, r, cols)));
+                for (Row r : dataRows(exp)) results.add(identified(run("Expenditure", r, () -> expenseRow(branch, r, cols)), r, cols));
             }
         }
+        if (results.isEmpty()) throw new BusinessException("No transaction rows were found. Enter payments on Receipts or Expenditure, not the Accounts or Summary reference sheets.");
         results.sort(Comparator.comparing(RowResult::sheet).reversed().thenComparing(RowResult::row));
         return new ImportResult(results);
     }
@@ -113,21 +132,86 @@ public class ExcelImportService {
         }
     }
 
+    private RowResult identified(RowResult result, Row row, Map<String, Integer> columns) {
+        String name = text(row, columns.get("full name"));
+        if (name == null) name = (Optional.ofNullable(text(row, columns.get("first name"))).orElse("") + " "
+                + Optional.ofNullable(text(row, columns.get("surname"))).orElse("")).trim();
+        if (name == null || name.isBlank()) name = text(row, columns.get("account no"));
+        if (name == null) name = text(row, columns.get("national id"));
+        if (name == null) name = text(row, columns.get("payee"));
+        String reference = text(row, columns.get(result.sheet().equals("Receipts") ? "receipt no" : "voucher no"));
+        return new RowResult(result.sheet(), result.row(), result.outcome(), result.message(), result.needsAllocation(),
+                result.receiptId(), name, reference);
+    }
+
     private RowResult receiptRow(Branch branch, Row row, Map<String, Integer> c) {
         int n = row.getRowNum() + 1;
         LocalDate date = date(row, c.get("date"));
         String receiptNo = text(row, c.get("receipt no"));
-        ReceiptType type = ReceiptType.parse(text(row, c.get("type")));
+        String purpose = text(row, c.get("type"));
+        ReceiptType type = returnType(purpose);
         BigDecimal amount = amount(row, c.get("amount"));
         if (date == null) throw new BusinessException("Date is missing or not a date.");
         if (receiptNo == null) throw new BusinessException("Receipt No is required.");
         if (type == null) throw new BusinessException("Type '" + text(row, c.get("type")) + "' is not recognised.");
-        if (receipts.existsByBranchIdAndReceiptNoIgnoreCase(branch.getId(), receiptNo)) {
-            return new RowResult("Receipts", n, Outcome.SKIPPED, "Receipt " + receiptNo + " already captured.");
-        }
         if (amount == null || amount.signum() <= 0) throw new BusinessException("Amount is missing.");
+        List<Receipt> captured = receipts.findByBranchIdAndReceiptNoIgnoreCaseOrderByIdAsc(branch.getId(), receiptNo);
+        if (!captured.isEmpty()) {
+            Receipt saved = captured.get(0);
+            String account = text(row, c.get("account no"));
+            String nationalId = ClientService.normaliseId(text(row, c.get("national id")));
+            boolean accountDiffers = false;
+            if (account != null) {
+                if (saved.getAccount() != null) accountDiffers = !account.equalsIgnoreCase(saved.getAccount().getAccountNo());
+                else {
+                    AssetAccount stated = accounts.findByAccountNoIgnoreCase(account).orElse(null);
+                    accountDiffers = stated == null || saved.getClient() == null
+                            || !stated.getClient().getId().equals(saved.getClient().getId());
+                }
+            }
+            if (saved.getPaymentTotal().compareTo(amount) != 0 || !saved.getReceiptDate().equals(date)
+                    || captured.stream().noneMatch(r -> r.getType() == type)
+                    || accountDiffers
+                    || nationalId != null && (saved.getClient() == null || !nationalId.equalsIgnoreCase(saved.getClient().getNationalId())))
+                throw new BusinessException("Receipt " + receiptNo + " already exists but its date, amount, type or owner differs. Review the existing receipt; do not change its number to import it again.");
+            String payer = text(row, c.get("full name"));
+            if (payer == null && text(row, c.get("first name")) != null)
+                payer = (text(row, c.get("first name")) + " " + Optional.ofNullable(text(row, c.get("surname"))).orElse("")).trim();
+            if (account == null && nationalId == null && payer != null
+                    && (saved.getClient() == null || !normal(payer).equals(normal(saved.getClient().getFullName()))))
+                throw new BusinessException("Receipt " + receiptNo + " is already captured for a different client. Review its owner before importing.");
+            return new RowResult("Receipts", n, Outcome.SKIPPED, "Receipt " + receiptNo + " already captured. Use Allocate deposit on the receipt to change its project.", false, saved.getId());
+        }
         String clerk = text(row, c.get("clerk"));
         String method = Optional.ofNullable(text(row, c.get("payment method"))).orElse("Cash");
+        BigDecimal openingAllocation = amount(row, c.get("opening allocation"));
+        BigDecimal depositAllocation = amount(row, c.get("deposit allocation"));
+        if (openingAllocation != null || depositAllocation != null) {
+            if (type != ReceiptType.ACCOUNT_OPENING)
+                throw new BusinessException("Use ACCOUNT_OPENING for a split opening-fee and deposit payment.");
+            String existingNo = text(row, c.get("account no"));
+            AssetAccount existing = existingNo == null ? null : accounts.findByAccountNoIgnoreCase(existingNo).orElse(null);
+            if (existing == null) throw new BusinessException("Split payments require an existing Account No.");
+            BigDecimal projectId = amount(row, c.get("project id"));
+            if (projectId == null) throw new BusinessException("Choose Project ID from the Accounts sheet for this split payment.");
+            ReceiptRequest split = new ReceiptRequest();
+            split.setAccountId(existing.getId());
+            try { split.setProjectId(projectId.longValueExact()); }
+            catch (ArithmeticException e) { throw new BusinessException("Project ID must be a whole number."); }
+            split.setBranchId(branch.getId());
+            split.setReceiptNo(receiptNo);
+            split.setReceiptDate(date);
+            split.setType(type);
+            split.setAmount(amount);
+            split.setOpeningAllocation(openingAllocation);
+            split.setDepositAllocation(depositAllocation);
+            split.setPaymentMethod(method);
+            split.setCapturedBy(clerk);
+            split.setDescription(text(row, c.get("notes")));
+            split.setSource("IMPORT");
+            Receipt saved = receiptService.record(split);
+            return new RowResult("Receipts", n, Outcome.POSTED, "Split physical receipt " + saved.getReceiptNo() + " $" + saved.getPaymentTotal() + " posted.", false, saved.getId());
+        }
         String categoryText = text(row, c.get("category"));
         MemberCategory category = MemberCategory.parse(categoryText);
         if (categoryText != null && category == null) throw new BusinessException("Category '" + categoryText + "' is not recognised.");
@@ -140,12 +224,15 @@ public class ExcelImportService {
         if (client == null && account != null) client = account.getClient();
         String first = text(row, c.get("first name"));
         String surname = text(row, c.get("surname"));
+        if (first == null) first = text(row, c.get("full name"));
         if (client == null && first != null) {
             List<Client> byName = clients.findByBranchAndFullName(branch.getId(), (first + " " + Optional.ofNullable(surname).orElse("")).trim());
             if (byName.size() == 1) client = byName.get(0);
             if (byName.size() > 1) throw new BusinessException(byName.size() + " clients are called " + first + " " + surname + ": fill in the National ID or Account No.");
         }
         String note = "";
+        if (client != null && nid != null && client.getNationalId() != null && !nid.equalsIgnoreCase(client.getNationalId()))
+            throw new BusinessException("The supplied National ID does not match this client's existing identity. Verify the client before importing.");
         if (client == null) {
             if (first == null) throw new BusinessException("New client: First Name is needed (and National ID if known).");
             RegistrationRequest reg = new RegistrationRequest();
@@ -158,7 +245,7 @@ public class ExcelImportService {
             reg.setVillage(text(row, c.get("village")));
             reg.setWard(text(row, c.get("ward")));
             reg.setDistrict(text(row, c.get("district / location")));
-            reg.setCategory(category != null ? category : MemberCategory.NOT_VETERAN);
+            reg.setCategory(category != null ? category : MemberCategory.UNKNOWN);
             reg.setDateRegistered(date);
             reg.setCapturedBy(clerk);
             client = clientService.register(reg, "IMPORT");
@@ -201,6 +288,12 @@ public class ExcelImportService {
         ProjectRequest asset = assetDetails(row, c, date, clerk);
 
         if (type == ReceiptType.ACCOUNT_OPENING) {
+            if (account == null && accountNo == null) {
+                List<AssetAccount> existing = accounts.findByClientIdOrderByOpenedDateDesc(client.getId()).stream()
+                        .filter(a -> !a.isClosed()).toList();
+                if (existing.size() == 1) account = existing.get(0);
+                else if (existing.size() > 1) throw new BusinessException("This client has multiple accounts: fill in Account No for the opening fee.");
+            }
             if (account == null) {
                 AccountRequest ar = new AccountRequest();
                 ar.setAccountNo(accountNo);
@@ -211,15 +304,23 @@ public class ExcelImportService {
                 ar.setPaymentMethod(method);
                 AssetAccount opened = accountService.open(client.getId(), ar, asset.isEmpty() ? null : asset, "IMPORT");
                 return new RowResult("Receipts", n, Outcome.POSTED, note + "Opened account " + opened.getAccountNo() + " for "
-                        + client.getFullName() + " ($" + amount + " of $" + AssetAccount.OPENING_FEE + " opening fee).");
+                        + client.getFullName() + " ($" + amount + " of $" + AssetAccount.OPENING_FEE + " opening fee).", false,
+                        receipts.findByBranchIdAndReceiptNoIgnoreCaseOrderByIdAsc(branch.getId(), receiptNo).get(0).getId());
             }
             req.setAccountId(account.getId()); // a further instalment of the opening fee
         }
 
         if (type.needsProject()) {
             if (account == null) account = onlyAccount(client, accountNo);
+            account = accounts.findForPayment(account.getId()).orElseThrow();
             req.setAccountId(account.getId());
-            Project p = pickProject(account, type, asset);
+            Long projectId = wholeId(row, c.get("project id"));
+            Project p;
+            if (projectId != null) {
+                p = projects.findById(projectId).orElseThrow(() -> new BusinessException("Project ID not found."));
+                if (!p.getAccount().getId().equals(account.getId())) throw new BusinessException("Project ID belongs to a different account.");
+                if (asset.getAssetType() != null && p.getAssetType() != asset.getAssetType()) throw new BusinessException("Project ID and Asset Type disagree.");
+            } else p = pickProject(account, type, asset);
             if (p == null && type == ReceiptType.ASSET_DEPOSIT && !asset.isEmpty()) {
                 p = projectService.create(account.getId(), asset, "IMPORT");
                 note += "New project " + p.getAssetLabel() + ". ";
@@ -228,17 +329,28 @@ public class ExcelImportService {
                 fillMissingAssetDetails(p, asset);
                 req.setProjectId(p.getId());
             }
+            if (p == null && type == ReceiptType.ASSET_DEPOSIT) {
+                Receipt saved = receiptService.recordImportedDepositPending(req);
+                return new RowResult("Receipts", n, Outcome.POSTED, note + "Receipt " + saved.getReceiptNo()
+                        + " $" + saved.getAmount() + " saved for " + client.getFullName()
+                        + "; project allocation pending. Open the receipt and choose Allocate deposit.", true, saved.getId());
+            }
         }
         Receipt saved = receiptService.record(req);
         return new RowResult("Receipts", n, Outcome.POSTED, note + saved.getType().getLabel() + " $" + saved.getAmount()
                 + " for " + client.getFullName() + (saved.getProject() != null ? " on " + saved.getProject().getLabel()
-                : saved.getAccount() != null ? " on " + saved.getAccount().getAccountNo() : "") + ".");
+                : saved.getAccount() != null ? " on " + saved.getAccount().getAccountNo() : "") + ".", false, saved.getId());
     }
 
     private ProjectRequest assetDetails(Row row, Map<String, Integer> c, LocalDate date, String clerk) {
         ProjectRequest p = new ProjectRequest();
-        p.setAssetType(AssetType.parse(text(row, c.get("asset type"))));
+        String explicit = text(row, c.get("asset type"));
+        AssetType inferred = inferredAsset(text(row, c.get("type")));
+        p.setAssetType(explicit == null ? inferred : AssetType.parse(explicit));
+        if (explicit != null && inferred != null && p.getAssetType() != inferred)
+            throw new BusinessException("The payment purpose and Asset Type identify different projects.");
         p.setAssetDescription(text(row, c.get("asset description")));
+        if (p.getAssetType() == null) p.setAssetType(inferredAsset(p.getAssetDescription()));
         p.setQuotationCost(amount(row, c.get("quotation cost")));
         p.setTargetDate(safeDate(row, c.get("target date")));
         p.setCreatedDate(date);
@@ -257,21 +369,35 @@ public class ExcelImportService {
 
     /** The project a deposit/repayment is for: the only eligible one, or the one matching the asset type given. */
     private Project pickProject(AssetAccount account, ReceiptType type, ProjectRequest asset) {
-        List<Project> eligible = projects.findByAccountIdOrderByIdAsc(account.getId()).stream()
+        List<Project> all = projects.findByAccountIdOrderByIdAsc(account.getId());
+        List<Project> eligible = all.stream()
                 .filter(p -> type == ReceiptType.LOAN_REPAYMENT ? p.isLoanStarted() : p.getStatus().isPreStart()).toList();
         if (asset.getAssetType() != null) {
-            List<Project> match = eligible.stream().filter(p -> p.getAssetType() == asset.getAssetType()).toList();
+            List<Project> match = eligible.stream().filter(p -> p.getAssetType() == asset.getAssetType())
+                    .filter(p -> asset.getAssetDescription() == null || p.getAssetDescription() == null
+                            || normal(p.getAssetDescription()).equals(normal(asset.getAssetDescription()))).toList();
             if (match.size() == 1) return match.get(0);
-            if (match.isEmpty() && type == ReceiptType.ASSET_DEPOSIT) return null; // a new project on this account
+            if (match.isEmpty() && type == ReceiptType.ASSET_DEPOSIT) {
+                if (all.stream().anyMatch(p -> p.getAssetType() == asset.getAssetType() && !p.getStatus().isPreStart()))
+                    throw new BusinessException("A matching project is not accepting deposits. Review its status or specify a different Project ID.");
+                return null;
+            }
             if (match.size() > 1) throw new BusinessException("Account " + account.getAccountNo() + " has " + match.size() + " "
                     + asset.getAssetType().getLabel() + " projects: capture this one at HQ.");
+        }
+        if (asset.getAssetDescription() != null) {
+            List<Project> match = eligible.stream().filter(p -> p.getAssetDescription() != null
+                    && normal(p.getAssetDescription()).equals(normal(asset.getAssetDescription()))).toList();
+            if (match.size() == 1) return match.get(0);
+            if (match.isEmpty() && type == ReceiptType.ASSET_DEPOSIT) return null;
         }
         if (eligible.size() == 1) return eligible.get(0);
         if (eligible.isEmpty()) {
             if (type == ReceiptType.ASSET_DEPOSIT && !asset.isEmpty()) return null;
-            throw new BusinessException("Account " + account.getAccountNo() + (type == ReceiptType.LOAN_REPAYMENT
-                    ? " has no running loan." : " has no project yet: fill Asset Type / Description / Quotation on this row."));
+            if (type == ReceiptType.ASSET_DEPOSIT) return null;
+            throw new BusinessException("Account " + account.getAccountNo() + " has no running loan.");
         }
+        if (type == ReceiptType.ASSET_DEPOSIT) return null;
         throw new BusinessException("Account " + account.getAccountNo() + " has " + eligible.size() + " projects: fill Asset Type to say which.");
     }
 
@@ -324,24 +450,88 @@ public class ExcelImportService {
 
     // ---------------------------------------------------------------- cell reading
 
-    private Map<String, Integer> columns(Sheet s) {
-        Map<String, Integer> m = new HashMap<>();
-        Row h = s.getRow(0);
-        if (h == null) return m;
-        for (Cell cell : h) {
-            String t = formatter.formatCellValue(cell).trim().toLowerCase();
-            if (!t.isEmpty()) m.put(t, cell.getColumnIndex());
+    private static Sheet namedSheet(Workbook wb, String name) {
+        for (Sheet s : wb) if (s.getSheetName().trim().equalsIgnoreCase(name)) return s;
+        return null;
+    }
+
+    private static String normal(String s) { return s.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT); }
+
+    private static AssetType inferredAsset(String text) {
+        if (text == null) return null;
+        AssetType type = AssetType.parse(text);
+        return type == AssetType.OTHER ? null : type;
+    }
+
+    private static ReceiptType returnType(String text) {
+        ReceiptType type = ReceiptType.parse(text);
+        return type != null ? type : inferredAsset(text) != null ? ReceiptType.ASSET_DEPOSIT : null;
+    }
+
+    private Long wholeId(Row row, Integer column) {
+        String value = text(row, column);
+        if (value == null) return null;
+        try { long id = new BigDecimal(value).longValueExact(); if (id > 0) return id; }
+        catch (NumberFormatException | ArithmeticException ignored) { }
+        throw new BusinessException("Project ID must be a positive whole number.");
+    }
+
+    private static boolean hasReceiptHeaders(Map<String, Integer> columns) {
+        return columns.keySet().containsAll(List.of("date", "receipt no", "type", "amount"));
+    }
+
+    private static String columnName(String name) {
+        return switch (name.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "")) {
+            case "date", "receiptdate", "paymentdate" -> "date";
+            case "receiptno", "receiptnumber", "rno", "physicalreceiptno" -> "receipt no";
+            case "type", "for", "purpose", "paymenttype", "receipttype" -> "type";
+            case "amount", "amountusd", "amountpaid", "amountreceived" -> "amount";
+            case "accountno", "accountnumber", "accno", "accnumber" -> "account no";
+            case "name", "client", "clientname", "fullname", "payer" -> "full name";
+            case "firstname", "fisrtname", "givennames" -> "first name";
+            case "surname", "lastname" -> "surname";
+            case "phone", "contact", "contactnumber", "phonenumber" -> "phone";
+            case "clerk", "afcname", "clerkname" -> "clerk";
+            case "districtlocation" -> "district / location";
+            case "nationalid", "idnumber", "idno" -> "national id";
+            case "project", "projecttype", "assettype" -> "asset type";
+            case "projectdescription", "assetdescription" -> "asset description";
+            case "projectid" -> "project id";
+            case "voucherno", "vouchernumber" -> "voucher no";
+            default -> name.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        };
+    }
+
+    private Map<String, Integer> headerColumns(Row header) {
+        Map<String, Integer> columns = new HashMap<>();
+        if (header != null) for (Cell cell : header) {
+            String name = formatter.formatCellValue(cell);
+            if (!name.isBlank()) columns.put(columnName(name), cell.getColumnIndex());
         }
-        return m;
+        return columns;
+    }
+
+    private int headerRow(Sheet sheet) {
+        for (int i = 0; i <= Math.min(sheet.getLastRowNum(), 20); i++) {
+            Map<String, Integer> names = headerColumns(sheet.getRow(i));
+            if (names.containsKey("date") && names.containsKey("amount")
+                    && (names.containsKey("receipt no") || names.containsKey("voucher no"))) return i;
+        }
+        return 0;
+    }
+
+    private Map<String, Integer> columns(Sheet s) {
+        return headerColumns(s.getRow(headerRow(s)));
     }
 
     private List<Row> dataRows(Sheet s) {
         List<Row> rows = new ArrayList<>();
+        int header = headerRow(s);
         for (Row r : s) {
-            if (r.getRowNum() == 0) continue;
+            if (r.getRowNum() <= header) continue;
             boolean any = false;
             for (Cell cell : r) {
-                if (!formatter.formatCellValue(cell).isBlank()) {
+                if (text(r, cell.getColumnIndex()) != null) {
                     any = true;
                     break;
                 }
@@ -352,7 +542,7 @@ public class ExcelImportService {
     }
 
     private static int typeOrder(String type) {
-        ReceiptType t = ReceiptType.parse(type);
+        ReceiptType t = returnType(type);
         return t == null ? 99 : t.ordinal();
     }
 
@@ -360,7 +550,12 @@ public class ExcelImportService {
         if (col == null) return null;
         Cell c = r.getCell(col);
         if (c == null) return null;
-        String s = formatter.formatCellValue(c).trim();
+        String s;
+        if (c.getCellType() == CellType.FORMULA && c.getCachedFormulaResultType() == CellType.STRING)
+            s = c.getStringCellValue().trim();
+        else if (c.getCellType() == CellType.FORMULA && c.getCachedFormulaResultType() == CellType.NUMERIC)
+            s = formatter.formatRawCellContents(c.getNumericCellValue(), c.getCellStyle().getDataFormat(), c.getCellStyle().getDataFormatString()).trim();
+        else s = formatter.formatCellValue(c).trim();
         return s.isEmpty() ? null : s;
     }
 
@@ -384,7 +579,8 @@ public class ExcelImportService {
         if (col == null) return null;
         Cell c = r.getCell(col);
         if (c == null) return null;
-        if (c.getCellType() == CellType.NUMERIC) return c.getLocalDateTimeCellValue().toLocalDate();
+        if (c.getCellType() == CellType.NUMERIC || c.getCellType() == CellType.FORMULA && c.getCachedFormulaResultType() == CellType.NUMERIC)
+            return DateUtil.getLocalDateTime(c.getNumericCellValue()).toLocalDate();
         String s = text(r, col);
         if (s == null) return null;
         for (DateTimeFormatter f : DATE_FORMATS) {

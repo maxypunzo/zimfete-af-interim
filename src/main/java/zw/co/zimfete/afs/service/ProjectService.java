@@ -16,6 +16,8 @@ import zw.co.zimfete.afs.repo.ProjectRepository;
  */
 @Service
 public class ProjectService {
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
     private final ProjectRepository projects;
     private final AssetAccountRepository accounts;
     private final ReceiptService receiptService;
@@ -33,8 +35,30 @@ public class ProjectService {
 
     @Transactional
     public Project create(Long accountId, ProjectRequest req, String source) {
-        AssetAccount a = accounts.findById(accountId).orElseThrow(() -> new BusinessException("Account not found."));
+        AssetAccount a = accounts.findForPayment(accountId).orElseThrow(() -> new BusinessException("Account not found."));
         if (a.isClosed()) throw new BusinessException("Account " + a.getAccountNo() + " is closed.");
+
+        BigDecimal deposit = req.getInitialDeposit() == null
+                ? BigDecimal.ZERO : req.getInitialDeposit();
+
+        String receiptNo = req.getDepositReceiptNo() == null
+                ? "" : req.getDepositReceiptNo().trim();
+
+        if (deposit.signum() < 0) {
+            throw new BusinessException("Deposit amount cannot be negative.");
+        }
+
+        if (deposit.signum() > 0 && receiptNo.isEmpty()) {
+            throw new BusinessException(
+                    "Enter the physical receipt number for this deposit.");
+        }
+
+        if (deposit.signum() == 0 && !receiptNo.isEmpty()) {
+            throw new BusinessException(
+                    "Enter a deposit amount or clear the deposit receipt number.");
+        }
+        if (req.getAssetType() == null && (req.getAssetDescription() == null || req.getAssetDescription().isBlank()))
+            throw new BusinessException("Choose an asset type or describe the project before creating it.");
         Project p = new Project();
         p.setAccount(a);
         p.setCreatedDate(req.getCreatedDate() != null ? req.getCreatedDate() : LocalDate.now());
@@ -49,7 +73,7 @@ public class ProjectService {
             dep.setType(ReceiptType.ASSET_DEPOSIT);
             dep.setProjectId(p.getId());
             dep.setAmount(req.getInitialDeposit());
-            dep.setReceiptNo(req.getDepositReceiptNo());
+            dep.setReceiptNo(receiptNo);
             dep.setPaymentMethod(req.getPaymentMethod());
             dep.setCapturedBy(req.getCapturedBy());
             dep.setSource(source);
@@ -61,7 +85,7 @@ public class ProjectService {
 
     @Transactional
     public Project update(Long id, ProjectRequest req) {
-        Project p = get(id);
+        Project p = getForChange(id);
         if (p.isLoanStarted() && req.getQuotationCost() != null && p.getQuotationCost() != null
                 && req.getQuotationCost().compareTo(p.getQuotationCost()) != 0) {
             throw new BusinessException("The loan has already been fixed; the quotation can no longer change.");
@@ -71,13 +95,26 @@ public class ProjectService {
         return p;
     }
 
+    /** Explicitly confirms that an imported historical request is still saving, without inventing a loan. */
+    @Transactional
+    public Project confirmHistoricalSaving(Long id, String evidence) {
+        Project p = getForChange(id);
+        if (p.getStatus() != ProjectStatus.HISTORY_REVIEW || p.isLoanStarted() || p.getProjectStartDate() != null)
+            throw new BusinessException("Only an unstarted historical project awaiting review can be confirmed as saving.");
+        if (evidence == null || evidence.isBlank()) throw new BusinessException("Record the evidence that this project is still saving and no funds have been disbursed.");
+        String notes = (p.getNotes() == null ? "" : p.getNotes() + "\n")
+                + "History reviewed " + LocalDate.now() + ": confirmed still saving, no funds disbursed. " + evidence.trim();
+        if (notes.length() > 1000) throw new BusinessException("Keep the combined project notes within 1000 characters.");
+        p.setNotes(notes); p.setStatus(ProjectStatus.SAVING); status.recalcProject(p); return p;
+    }
+
     /**
      * Records the ZimFete committee's approval. Normally only once the minimum deposit is reached; approving
      * below it needs the committee's reason on record.
      */
     @Transactional
     public Project approve(Long id, LocalDate date, String note) {
-        Project p = get(id);
+        Project p = getForChange(id);
         if (p.getStatus() != ProjectStatus.SAVING && p.getStatus() != ProjectStatus.THRESHOLD_MET) {
             throw new BusinessException("Only projects still saving or awaiting the committee can be approved.");
         }
@@ -97,7 +134,7 @@ public class ProjectService {
     @Transactional
     public Project start(Long id, LocalDate startDate, Integer months, BigDecimal interestPercent,
                          BigDecimal disbursedAmount, String disbursedTo, String rateDecision) {
-        Project p = get(id);
+        Project p = getForChange(id);
         if (p.getStatus() != ProjectStatus.APPROVED) throw new BusinessException("The committee must approve the project before funds are disbursed.");
         if (months == null || months <= 0) throw new BusinessException("Enter the agreed repayment period in months.");
         if (interestPercent != null) {
@@ -129,7 +166,7 @@ public class ProjectService {
     /** Asset delivered / installed. Loan repayments continue until the balance is cleared. */
     @Transactional
     public Project complete(Long id, LocalDate completionDate) {
-        Project p = get(id);
+        Project p = getForChange(id);
         if (p.getStatus() != ProjectStatus.IN_PROGRESS) throw new BusinessException("Only started projects can be completed.");
         LocalDate d = completionDate != null ? completionDate : LocalDate.now();
         if (d.isBefore(p.getProjectStartDate())) throw new BusinessException("Completion date is before the start date.");
@@ -140,13 +177,21 @@ public class ProjectService {
 
     @Transactional
     public Project cancel(Long id, String reason) {
-        Project p = get(id);
+        Project p = getForChange(id);
         if (p.isLoanStarted()) throw new BusinessException("A project with funds disbursed cannot be cancelled.");
         p.setStatus(ProjectStatus.CANCELLED);
         p.setNotes(((p.getNotes() == null ? "" : p.getNotes() + "\n") + "Cancelled " + LocalDate.now() + ": " + (reason == null ? "" : reason)).trim());
         return projects.save(p);
     }
 
+    /** Financial changes share the account lock with receipt allocation and capture. */
+    private Project getForChange(Long id) {
+        Project project = get(id);
+        accounts.findForPayment(project.getAccount().getId()).orElseThrow();
+        projects.flush();
+        entityManager.refresh(project);
+        return project;
+    }
     public Project get(Long id) {
         return projects.findById(id).orElseThrow(() -> new BusinessException("Project not found."));
     }

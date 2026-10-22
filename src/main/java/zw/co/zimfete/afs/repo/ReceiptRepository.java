@@ -14,6 +14,8 @@ public interface ReceiptRepository extends JpaRepository<Receipt, Long> {
 
     boolean existsBySource(String source);
 
+    List<Receipt> findByBranchIdAndReceiptNoIgnoreCaseOrderByIdAsc(Long branchId, String receiptNo);
+
     @Query("""
             select r from Receipt r
             where r.receiptDate between :from and :to

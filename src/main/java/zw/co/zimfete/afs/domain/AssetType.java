@@ -2,6 +2,7 @@ package zw.co.zimfete.afs.domain;
 
 public enum AssetType {
     BOREHOLE("Borehole drilling"),
+    WATER_SURVEY("Water survey"),
     SOLAR("Solar installation"),
     FARMING_INPUTS("Farming inputs"),
     FENCING("Fencing"),
@@ -28,6 +29,7 @@ public enum AssetType {
             if (a.name().equalsIgnoreCase(t.replace(' ', '_')) || a.label.equalsIgnoreCase(t)) return a;
         }
         String lower = t.toLowerCase();
+        if (lower.contains("survey")) return WATER_SURVEY;
         if (lower.contains("bore")) return BOREHOLE;
         if (lower.contains("solar")) return SOLAR;
         if (lower.contains("fenc")) return FENCING;
