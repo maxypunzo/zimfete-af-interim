@@ -44,7 +44,16 @@
         <div><label>Description / payer (other income)</label><input th:field="*{description}"></div>
       </div>
     </fieldset>
-    <fieldset><legend>Split this payment (optional)</legend>
+    <fieldset><legend>Split: joining fee and subscription (optional)</legend>
+      <p>For an enrolled SACCO member, choose Joining fee above and enter the full amount and physical receipt number.
+        For example, enter $11 above, then $10 joining fee and $1 subscription below.
+        Enter the subscription months above or leave them blank to calculate from the subscription amount.</p>
+      <div class="form-grid">
+        <div><label>Joining-fee allocation ($)</label><input type="number" min="0.01" step="0.01" th:field="*{joiningAllocation}"></div>
+        <div><label>Subscription allocation ($)</label><input type="number" min="0.01" step="0.01" th:field="*{subscriptionAllocation}"></div>
+      </div>
+    </fieldset>
+    <fieldset><legend>Split: opening fee and project deposit (optional)</legend>
       <p>To pay an existing account's opening-fee balance and deposit on its project using one physical receipt,
         enter both allocations below. Amount above is the total payment. Select the account and project above.
         Leave both fields blank for a single-purpose receipt.</p>

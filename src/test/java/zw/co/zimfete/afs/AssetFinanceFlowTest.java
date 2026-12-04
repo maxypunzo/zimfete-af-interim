@@ -204,7 +204,7 @@ class AssetFinanceFlowTest {
         assertThat(m.totals().incomeTotal()).isEqualByComparingTo("50");
         assertThat(m.getSurplus()).isEqualByComparingTo("49");
         assertThat(m.totals().getDeposits()).isEqualByComparingTo("900");
-        assertThat(m.branchRows()).hasSize(7);
+        assertThat(m.branchRows()).hasSize(8);
         assertThat(m.days()).hasSize(1);
     }
 

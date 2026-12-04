@@ -1,6 +1,7 @@
 <html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Monthly I&E', 'monthly', ~{::section})}">
 <section>
   <h1>Monthly income &amp; expenditure</h1>
+  <p><a th:href="@{/reports/activity(month=${month},branchId=${branchId})}">Detailed reports: repayments, accounts opened, deposits and fees</a></p>
   <form class="inline card" method="get" th:action="@{/reports/monthly}">
     <div><label>Month</label><input type="month" name="month" th:value="${month}"></div>
     <div><label>Branch</label><select th:replace="~{fragments :: branchFilter(${branchId}, 'All branches (consolidated)')}"></select></div>
@@ -9,6 +10,10 @@
     <button type="button" class="alt" onclick="window.print()">Print</button>
   </form>
   <h2 th:text="${m.totals.title}"></h2>
+  <div th:replace="~{reports/coverage :: coverage(${coverage})}"></div>
+  <p>These are recorded ledger figures. Unclassified payments (<span th:text="${m.totals.reviewPaymentsTotal}"></span>) are excluded from operating expenditure and confirmed outflows.
+    Missing returns can leave totals incomplete. Collections less recorded outflows is not a confirmed closing cash balance.</p>
+  <p><a th:href="@{/expenses(from=${month.atDay(1)},to=${month.atEndOfMonth()},branchId=${branchId})}">Review itemised expenditure and unclassified payments</a></p>
 
   <div class="grid g2">
     <div class="table-wrap"><table>

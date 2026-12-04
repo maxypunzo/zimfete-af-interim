@@ -25,7 +25,11 @@ public class ExcelExportService {
             "Opening Allocation", "Deposit Allocation", "Project ID"
     };
     public static final String[] RETURN_EXPENSE_COLUMNS = {
-            "Date", "Voucher No", "Category", "Description", "Payee", "Amount", "Clerk"
+            "Date", "Voucher No", "Category", "Description", "Payee", "Amount", "Clerk",
+            "Report Date", "Payment Kind", "Currency", "Notes"
+    };
+    public static final String[] RETURN_DAILY_COLUMNS = {
+            "Date", "Source Date", "Physical Inquiries", "Phone Inquiries", "Reported Collections", "Reported Expenditure", "Clerk", "Notes"
     };
 
     private final ClientRepository clients;
@@ -35,9 +39,10 @@ public class ExcelExportService {
     private final ExpenseRepository expenses;
     private final BranchRepository branches;
     private final ReportService reports;
+    private final DistrictReturnReportService returnReports;
 
     public ExcelExportService(ClientRepository clients, AssetAccountRepository accounts, ProjectRepository projects,
-                              ReceiptRepository receipts, ExpenseRepository expenses, BranchRepository branches, ReportService reports) {
+                              ReceiptRepository receipts, ExpenseRepository expenses, BranchRepository branches, ReportService reports, DistrictReturnReportService returnReports) {
         this.clients = clients;
         this.accounts = accounts;
         this.projects = projects;
@@ -45,6 +50,7 @@ public class ExcelExportService {
         this.expenses = expenses;
         this.branches = branches;
         this.reports = reports;
+        this.returnReports = returnReports;
     }
 
     public byte[] masterRegister(LocalDate today) throws IOException {
@@ -164,13 +170,13 @@ public class ExcelExportService {
             autosize(s, 7);
 
             s = wb.createSheet("Expenditure");
-            header(s, st, "Date", "Voucher No", "Branch", "Category", "Description", "Payee", "Amount", "Captured By");
+            header(s, st, "Date", "Voucher No", "Branch", "Category", "Description", "Payee", "Amount", "Captured By", "Reported on", "Classification", "Review notes");
             r = 1;
             for (Expense e : expenses.find(LocalDate.of(2000, 1, 1), today.plusYears(1), null)) {
                 row(s, st, r++, e.getExpenseDate(), e.getVoucherNo(), e.getBranch().getName(), e.getCategory(),
-                        e.getDescription(), e.getPayee(), e.getAmount(), e.getCapturedBy());
+                        e.getDescription(), e.getPayee(), e.getAmount(), e.getCapturedBy(), e.getReportDate(), e.isReviewRequired() ? "Needs review — not operating expenditure" : e.isProjectDisbursement() ? "Project disbursement" : "Operating", e.getReviewNotes());
             }
-            autosize(s, 8);
+            autosize(s, 11);
             return bytes(wb);
         }
     }
@@ -200,7 +206,9 @@ public class ExcelExportService {
             row(s, st, r++, "Loan repayments received", t.getRepayments());
             row(s, st, r++, "Funds disbursed to projects (loans)", t.disbursementsTotal());
             r++;
-            row(s, st, r++, "Net cash (all inflow − all outflow)", t.net());
+            row(s, st, r++, "Collections less recorded outflows (not closing cash)", t.net());
+            row(s, st, r++, "Payments awaiting classification (excluded from outflows)", t.getReviewPaymentsTotal());
+            row(s, st, r++, "Missing returns are not zeros. Customer deposits and repayments are not earned income or profit.");
             r++;
             row(s, st, r++, "New SACCO members", t.newMembers());
             row(s, st, r++, "New clients", t.newClients());
@@ -241,6 +249,14 @@ public class ExcelExportService {
                 }
                 autosize(s, 9);
             }
+            coverageSheet(wb, st, returnReports.coverage(month.atDay(1), month.atEndOfMonth(), branchId));
+            s = wb.createSheet("Payment detail");
+            header(s, st, "Paid date", "Reported date", "Branch", "Reference", "Recipient", "Purpose", "Category", "USD", "Classification", "Review notes");
+            r = 1;
+            for (Expense e : expenses.find(month.atDay(1), month.atEndOfMonth(), branchId))
+                row(s, st, r++, e.getExpenseDate(), e.getReportDate(), e.getBranch().getName(), e.getVoucherNo(), e.getPayee(), e.getDescription(), e.getCategory(), e.getAmount(),
+                        e.isReviewRequired() ? "Needs review — excluded" : e.isProjectDisbursement() ? "Project disbursement" : "Operating", e.getReviewNotes());
+            autosize(s, 10);
             return bytes(wb);
         }
     }
@@ -264,6 +280,8 @@ public class ExcelExportService {
             header(rec, st, RETURN_RECEIPT_COLUMNS);
             Sheet exp = wb.createSheet("Expenditure");
             header(exp, st, RETURN_EXPENSE_COLUMNS);
+            Sheet daily = wb.createSheet("Daily return");
+            header(daily, st, RETURN_DAILY_COLUMNS);
             CellStyle physicalNumber = wb.createCellStyle();
             physicalNumber.setDataFormat(wb.createDataFormat().getFormat("@"));
             for (int r = 1; r <= rows; r++) {
@@ -275,6 +293,10 @@ public class ExcelExportService {
                 Row er = exp.createRow(r);
                 er.createCell(0).setCellStyle(st.date);
                 er.createCell(5).setCellStyle(st.money);
+                er.createCell(7).setCellStyle(st.date);
+                Row dr = daily.createRow(r);
+                dr.createCell(0).setCellStyle(st.date); dr.createCell(1).setCellStyle(st.date);
+                dr.createCell(4).setCellStyle(st.money); dr.createCell(5).setCellStyle(st.money);
             }
 
             Sheet lists = wb.createSheet("Lists");
@@ -300,11 +322,16 @@ public class ExcelExportService {
             dropdown(rec, "Lists!$B$2:$B$" + (AssetType.values().length + 1), 13, rows);
             dropdown(rec, "Lists!$D$2:$D$" + (methods.length + 1), 19, rows);
             dropdown(exp, "Lists!$C$2:$C$" + (Expense.CATEGORIES.length + 1), 2, rows);
+            var kindValidation = exp.getDataValidationHelper().createValidation(
+                    exp.getDataValidationHelper().createExplicitListConstraint(new String[]{"OPERATING", "REVIEW"}), new CellRangeAddressList(1, rows, 8, 8));
+            kindValidation.setShowErrorBox(true); exp.addValidationData(kindValidation);
             int[] widths = {12, 11, 18, 16, 14, 15, 13, 9, 16, 12, 16, 18, 13, 16, 24, 12, 12, 11, 9, 13, 14, 24};
             for (int i = 0; i < widths.length; i++) rec.setColumnWidth(i, widths[i] * 256);
             for (int i = 22; i < RETURN_RECEIPT_COLUMNS.length; i++) rec.setColumnWidth(i, 20 * 256);
             int[] ew = {12, 11, 22, 30, 20, 11, 14};
             for (int i = 0; i < ew.length; i++) exp.setColumnWidth(i, ew[i] * 256);
+            for (int i = 7; i < RETURN_EXPENSE_COLUMNS.length; i++) exp.setColumnWidth(i, (i == 10 ? 55 : 18) * 256);
+            for (int i = 0; i < RETURN_DAILY_COLUMNS.length; i++) daily.setColumnWidth(i, (i == 7 ? 65 : 24) * 256);
 
             summarySheet(wb, st, b);
 
@@ -348,9 +375,17 @@ public class ExcelExportService {
                     "   Unclear deposits are posted awaiting allocation. HQ opens the receipt and chooses Allocate deposit. Move deposit transfers savings to another project on the same account, with a recorded reason.",
                     "   WATER_SURVEY savings use ASSET_DEPOSIT. An earned survey service fee uses OTHER_INCOME. Opening fees remain separate from savings.",
                     "6. LOAN_REPAYMENT: Account No (and Asset Type if the account has more than one loan).",
-                    "7. EXPENDITURE sheet: one row per payment out, with the voucher number.",
-                    "8. SUMMARY sheet: type the From and To dates; it adds up your receipts and expenditure for your daily, weekly or monthly WhatsApp report.",
-                    "9. Send this file on the WhatsApp group (daily, weekly or monthly). Keep adding to the same file: rows HQ already has are skipped.",
+                    "7. EXPENDITURE sheet: one row per payment out. Date is the ACTUAL PAYMENT DATE; Report Date is the day on which the clerk reported it (leave blank if the same).",
+                    "   Fill a stable Voucher No / internal payment reference, category, description, recipient, amount in USD and clerk. Example: EXP-" + b.getCode() + "-20261024-01. Keep that reference when reporting the payment later; never renumber it to import twice.",
+                    "   Payment Kind OPERATING is a confirmed operating expense. REVIEW holds an unclear payment for classification; it is shown separately and excluded from confirmed operating expenditure.",
+                    "   Do not enter project loan disbursements twice here; use the project's disbursement workflow. Banking/transfers and unclear claims need review, not an invented expense category.",
+                    "   In this template Currency and Payment Kind are REQUIRED for each payment. Older seven-column files retain their original USD operating-expense treatment. For foreign currency, state its currency; HQ must verify conversion before posting USD. Do not mix dollars and kwacha.",
+                    "8. DAILY RETURN sheet: ONE row per reporting day, including days with no activity. Date is the confirmed reporting date; Source Date preserves the date written on the source report. Resolve mismatched dates/years with the clerk before import.",
+                    "   Enter Physical Inquiries, Phone Inquiries, Reported Collections and Reported Expenditure (all payments reported). Enter 0 only for a confirmed zero; leave unknown figures blank. These are control totals only and never create cash entries.",
+                    "   When there was no expenditure, enter 0 in Daily return and leave Expenditure empty. Do not enter a zero-amount payment or a fake voucher.",
+                    "   Reported Collections is all receipt-book collections, including deposits and repayments. The receipt rows still provide the client's transaction detail. Daily return totals are checked against the captured rows.",
+                    "9. SUMMARY sheet: type the From and To dates; it adds up receipts and confirmed USD operating expenditure for the period. Review payments stay separate.",
+                    "10. Send this file on the WhatsApp group (daily, weekly or monthly). Keep adding to the same file: rows HQ already has are skipped. No daily declaration means missing, even when receipt rows exist.",
                     "",
                     "Do not rename the sheets or the column headings. Do not use this file for another branch.",
                     "",
@@ -363,9 +398,11 @@ public class ExcelExportService {
             for (int i = 0; i < lines.length; i++) row(help, st, i, lines[i]);
             help.setColumnWidth(0, 150 * 256);
             wb.setSheetOrder("How to fill", 0);
-            wb.setSheetOrder("Summary", 3);
-            wb.setActiveSheet(1);
-            wb.setSelectedTab(1);
+            wb.setSheetOrder("Daily return", 1);
+            wb.setSheetOrder("Receipts", 2);
+            wb.setSheetOrder("Expenditure", 3);
+            wb.setSheetOrder("Summary", 4);
+            wb.setActiveSheet(1); wb.setSelectedTab(1);
             return bytes(wb);
         }
     }
@@ -430,12 +467,12 @@ public class ExcelExportService {
         Row et = s.createRow(r++);
         et.createCell(0).setCellValue("Total spent");
         Cell ec = et.createCell(2);
-        ec.setCellFormula("SUMIFS(Expenditure!$F$2:$F$5000,Expenditure!$A$2:$A$5000,\">=\"&$B$3,Expenditure!$A$2:$A$5000,\"<=\"&$B$4)");
+        ec.setCellFormula(expenseFormula(false));
         ec.setCellStyle(st.money);
         int spentRow = r;
         r++;
         Row net = s.createRow(r++);
-        net.createCell(0).setCellValue("NET CASH (received − spent)");
+        net.createCell(0).setCellValue("Collections less recorded operating costs");
         net.getCell(0).setCellStyle(bold);
         Cell nc = net.createCell(2);
         nc.setCellFormula("C" + totalRow + "-C" + spentRow);
@@ -447,12 +484,37 @@ public class ExcelExportService {
         Row nj = s.createRow(r);
         nj.createCell(0).setCellValue("Joining fee receipts (new SACCO members)");
         nj.createCell(1).setCellFormula("B" + (firstType + 1 + ReceiptType.JOINING_FEE.ordinal()));
-        s.setColumnWidth(0, 42 * 256);
+        Row review = s.createRow(++r);
+        review.createCell(0).setCellValue("Payments awaiting review (excluded above)");
+        review.createCell(2).setCellFormula(expenseFormula(true)); review.getCell(2).setCellStyle(st.money);
+        s.createRow(++r).createCell(0).setCellValue("This difference is not a confirmed closing cash balance. Banking, transfers and project disbursements need separate reconciliation.");
+        s.createRow(++r).createCell(0).setCellValue("Receipt counts are transactions, not unique people. Daily return control totals do not create cash entries. Foreign-currency rows are excluded until converted to USD and verified.");
+        s.setColumnWidth(0, 65 * 256);
         s.setColumnWidth(1, 14 * 256);
         s.setColumnWidth(2, 14 * 256);
     }
 
     // ---------------------------------------------------------------- POI helpers
+
+    private static String expenseFormula(boolean review) {
+        List<String> parts = new java.util.ArrayList<>();
+        for (String currency : new String[]{"USD", "US$"}) for (String kind : review ? new String[]{"REVIEW"} : new String[]{"OPERATING"})
+            parts.add("SUMIFS(Expenditure!$F$2:$F$5000,Expenditure!$A$2:$A$5000,\">=\"&$B$3,Expenditure!$A$2:$A$5000,\"<=\"&$B$4,Expenditure!$I$2:$I$5000,\"" + kind + "\",Expenditure!$J$2:$J$5000,\"" + currency + "\")");
+        return String.join("+", parts);
+    }
+
+    private static void coverageSheet(Workbook wb, Styles st, DistrictReturnReportService.Coverage c) {
+        Sheet sheet = wb.createSheet("Return coverage");
+        header(sheet, st, "Date", "Branch", "Status", "Source date", "Reported collections", "Captured collections", "Reported payments", "Itemised by report date", "Operating costs paid that day", "Payments awaiting review", "Physical inquiries", "Phone inquiries", "Follow-up", "Clerk notes", "Corrections");
+        int row = 1;
+        for (var r : c.rows()) {
+            var d = r.declaration();
+            row(sheet, st, row++, r.date(), r.branch().getName(), r.status(), d == null ? null : d.getSourceDate(),
+                    d == null ? null : d.getReportedCollections(), r.capturedCollections(), d == null ? null : d.getReportedExpenditure(),
+                    r.reportedPaymentLines(), r.paidOperating(), r.reviewPayments(), d == null ? null : d.getPhysicalInquiries(), d == null ? null : d.getPhoneInquiries(), r.followup(), d == null ? null : d.getNotes(), d == null ? null : d.getCorrections());
+        }
+        autosize(sheet, 15);
+    }
 
     private static final class Styles {
         final CellStyle head;

@@ -61,11 +61,12 @@ public class ExcelImportService {
     private final ReceiptService receiptService;
     private final TransactionTemplate tx;
     private final DataFormatter formatter = new DataFormatter();
+    private final DistrictDailyReturnService dailyReturns;
 
     public ExcelImportService(BranchRepository branches, ClientRepository clients, AssetAccountRepository accounts,
                               ProjectRepository projects, ReceiptRepository receipts, ExpenseRepository expenses,
                               ClientService clientService, AccountService accountService, ProjectService projectService,
-                              ReceiptService receiptService, PlatformTransactionManager tm) {
+                              ReceiptService receiptService, PlatformTransactionManager tm, DistrictDailyReturnService dailyReturns) {
         this.branches = branches;
         this.clients = clients;
         this.accounts = accounts;
@@ -77,6 +78,7 @@ public class ExcelImportService {
         this.projectService = projectService;
         this.receiptService = receiptService;
         this.tx = new TransactionTemplate(tm);
+        this.dailyReturns = dailyReturns;
     }
 
     public ImportResult importReturn(InputStream in, Long branchId) throws IOException {
@@ -85,6 +87,7 @@ public class ExcelImportService {
         try (Workbook wb = WorkbookFactory.create(in)) {
             Sheet rec = namedSheet(wb, "Receipts");
             Sheet exp = namedSheet(wb, "Expenditure");
+            Sheet daily = namedSheet(wb, "Daily return");
             if (rec == null) {
                 List<Sheet> candidates = new ArrayList<>();
                 for (Sheet s : wb) if (s != exp && hasReceiptHeaders(columns(s))) candidates.add(s);
@@ -99,7 +102,7 @@ public class ExcelImportService {
                             + ". Choose the right branch and upload again.");
                 }
             }
-            if (rec == null && exp == null) throw new BusinessException("No 'Receipts' or 'Expenditure' sheet found. Use the district return template.");
+            if (rec == null && exp == null && daily == null) throw new BusinessException("No Receipts, Expenditure or Daily return sheet found. Use the district return template.");
             if (rec != null) {
                 Map<String, Integer> cols = columns(rec);
                 // oldest first so members and accounts exist before their later receipts
@@ -115,8 +118,12 @@ public class ExcelImportService {
                 Map<String, Integer> cols = columns(exp);
                 for (Row r : dataRows(exp)) results.add(identified(run("Expenditure", r, () -> expenseRow(branch, r, cols)), r, cols));
             }
+            if (daily != null) {
+                Map<String, Integer> cols = columns(daily);
+                for (Row r : dataRows(daily)) results.add(run("Daily return", r, () -> dailyRow(branch, r, cols)));
+            }
         }
-        if (results.isEmpty()) throw new BusinessException("No transaction rows were found. Enter payments on Receipts or Expenditure, not the Accounts or Summary reference sheets.");
+        if (results.isEmpty()) throw new BusinessException("No transaction rows were found. Enter payments on Receipts or Expenditure, or complete Daily return, not the Accounts or Summary reference sheets.");
         results.sort(Comparator.comparing(RowResult::sheet).reversed().thenComparing(RowResult::row));
         return new ImportResult(results);
     }
@@ -426,26 +433,86 @@ public class ExcelImportService {
     private RowResult expenseRow(Branch branch, Row row, Map<String, Integer> c) {
         int n = row.getRowNum() + 1;
         LocalDate date = date(row, c.get("date"));
-        BigDecimal amount = amount(row, c.get("amount"));
+        BigDecimal amount = exactAmount(row, c.get("amount"));
         String voucher = text(row, c.get("voucher no"));
         if (date == null) throw new BusinessException("Date is missing or not a date.");
-        if (amount == null || amount.signum() <= 0) throw new BusinessException("Amount is missing.");
+        if (amount == null || amount.signum() <= 0) throw new BusinessException("Payment amount must be greater than zero. Record confirmed zero expenditure on Daily return, not as a payment line.");
         if (voucher == null) throw new BusinessException("Voucher No is required.");
-        if (expenses.existsByBranchIdAndVoucherNoIgnoreCaseAndExpenseDate(branch.getId(), voucher, date)) {
-            return new RowResult("Expenditure", n, Outcome.SKIPPED, "Voucher " + voucher + " already captured.");
+        String currency = text(row, c.get("currency"));
+        if (c.containsKey("currency") && currency == null)
+            throw new BusinessException("Confirm Currency on this payment row. Use USD only after checking the source; foreign-currency amounts require verified conversion before posting.");
+        if (currency != null && !currency.equalsIgnoreCase("USD") && !currency.equalsIgnoreCase("US$"))
+            throw new BusinessException("Expenditure must be in USD. Confirm the currency and conversion before importing; no exchange rate was guessed.");
+        String rawKind = text(row, c.get("payment kind"));
+        if (c.containsKey("payment kind") && rawKind == null)
+            throw new BusinessException("Choose Payment Kind: OPERATING for a confirmed expense, or REVIEW for an unclear payment.");
+        String kind = Optional.ofNullable(rawKind).orElse("OPERATING").toUpperCase(Locale.ROOT);
+        if (!kind.equals("OPERATING") && !kind.equals("REVIEW"))
+            throw new BusinessException("Payment Kind must be OPERATING or REVIEW. Record approved project disbursements through the project workflow, not twice as expenditure.");
+        String payee = text(row, c.get("payee")), description = text(row, c.get("description"));
+        if (payee == null || description == null)
+            throw new BusinessException("Fill Paid To/Payee and Description. For an unclear payment choose REVIEW and record the wording reported by the clerk.");
+        String notes = text(row, c.get("notes"));
+        if (description.length() > 255 || payee.length() > 255 || voucher.length() > 255 || notes != null && notes.length() > 1000)
+            throw new BusinessException("Keep payee, description and reference within 255 characters, and notes within 1000.");
+        branches.lockForReturn(branch.getId()).orElseThrow();
+        List<Expense> captured = expenses.findByBranchIdAndVoucherNoIgnoreCase(branch.getId(), voucher);
+        if (!captured.isEmpty()) {
+            Expense saved = captured.get(0);
+            if (captured.size() != 1 || !saved.getExpenseDate().equals(date) || saved.getAmount().compareTo(amount) != 0
+                    || !sameText(saved.getPayee(), payee) || !sameText(saved.getDescription(), description))
+                throw new BusinessException("Reference " + voucher + " is already captured with different date, amount, recipient or purpose. Review the original payment; do not renumber it to post twice.");
+            return new RowResult("Expenditure", n, Outcome.SKIPPED, "Reference " + voucher + " already captured; it was not counted twice.");
         }
         Expense e = new Expense();
         e.setBranch(branch);
         e.setExpenseDate(date);
         e.setVoucherNo(voucher);
         e.setCategory(Optional.ofNullable(text(row, c.get("category"))).orElse("Other"));
-        e.setDescription(text(row, c.get("description")));
-        e.setPayee(text(row, c.get("payee")));
+        e.setDescription(description);
+        e.setPayee(payee);
         e.setAmount(amount);
         e.setCapturedBy(text(row, c.get("clerk")));
         e.setSource("IMPORT");
+        e.setReviewRequired(kind.equals("REVIEW"));
+        e.setReportDate(Optional.ofNullable(date(row, c.get("report date"))).orElse(date));
+        e.setReviewNotes(notes);
         expenses.save(e);
-        return new RowResult("Expenditure", n, Outcome.POSTED, e.getCategory() + " $" + amount + ".");
+        return new RowResult("Expenditure", n, Outcome.POSTED, e.isReviewRequired()
+                ? "Payment $" + amount + " saved for classification review; not counted as operating expenditure."
+                : e.getCategory() + " $" + amount + " posted on payment date " + date + ".");
+    }
+
+    private static boolean sameText(String a, String b) {
+        return a == null ? b == null : b != null && normal(a).equals(normal(b));
+    }
+
+    private RowResult dailyRow(Branch branch, Row row, Map<String, Integer> c) {
+        LocalDate date = date(row, c.get("date"));
+        var saved = dailyReturns.record(branch.getId(), date, date(row, c.get("source date")),
+                integer(row, c.get("physical inquiries")), integer(row, c.get("phone inquiries")),
+                exactAmount(row, c.get("reported collections")), exactAmount(row, c.get("reported expenditure")),
+                text(row, c.get("clerk")), text(row, c.get("notes")));
+        return new RowResult("Daily return", row.getRowNum() + 1, saved.created() ? Outcome.POSTED : Outcome.SKIPPED,
+                saved.created() ? "Daily declaration saved. Totals are controls only; no receipts or payments were created. Check return coverage for differences."
+                        : "Identical daily declaration already captured.", false, null, branch.getName(), date.toString());
+    }
+
+    private Integer integer(Row row, Integer col) {
+        BigDecimal value = exactAmount(row, col);
+        if (value == null) return null;
+        try { return value.intValueExact(); }
+        catch (ArithmeticException e) { throw new BusinessException("Inquiry counts must be whole numbers."); }
+    }
+
+    private BigDecimal exactAmount(Row row, Integer col) {
+        if (col == null || row.getCell(col) == null) return null;
+        Cell cell = row.getCell(col);
+        BigDecimal value = cell.getCellType() == CellType.NUMERIC || cell.getCellType() == CellType.FORMULA
+                && cell.getCachedFormulaResultType() == CellType.NUMERIC ? BigDecimal.valueOf(cell.getNumericCellValue()) : amount(row, col);
+        if (value != null && (value.stripTrailingZeros().scale() > 2 || value.precision() - value.scale() > 12))
+            throw new BusinessException("Use amounts with no more than two decimal places and at most twelve digits before the decimal point.");
+        return value;
     }
 
     // ---------------------------------------------------------------- cell reading
@@ -498,6 +565,15 @@ public class ExcelImportService {
             case "projectdescription", "assetdescription" -> "asset description";
             case "projectid" -> "project id";
             case "voucherno", "vouchernumber" -> "voucher no";
+            case "referenceno", "paymentreference" -> "voucher no";
+            case "paidto", "recipient", "payee" -> "payee";
+            case "paymentkind", "classification" -> "payment kind";
+            case "reportdate" -> "report date";
+            case "sourcedate" -> "source date";
+            case "physicalinquiries", "physicalenquiries" -> "physical inquiries";
+            case "phoneinquiries", "phoneenquiries" -> "phone inquiries";
+            case "reportedcollections" -> "reported collections";
+            case "reportedexpenditure", "reportedpayments" -> "reported expenditure";
             default -> name.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
         };
     }

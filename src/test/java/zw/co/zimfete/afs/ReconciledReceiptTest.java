@@ -37,7 +37,7 @@ class ReconciledReceiptTest {
   var report=reports.cashReport(LocalDate.now(),LocalDate.now(),branch.getId());
   assertThat(report.receiptsTotal()).isEqualByComparingTo("35");
   assertThat(report.byPaymentMethod().get("Not recorded")).isEqualByComparingTo("35");
-  mvc.perform(get("/register?tab=deposits")).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Allocation pending")));
+  mvc.perform(get("/register?tab=deposits&view=receipts")).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Allocation pending")));
   mvc.perform(get("/receipts/"+r.getId())).andExpect(status().isOk());
   try(var wb=new XSSFWorkbook(new ByteArrayInputStream(exporter.masterRegister(LocalDate.now())))) {
    assertThat(wb.getSheet("Deposits").getRow(1).getCell(6).getStringCellValue()).isEqualTo("Allocation pending");

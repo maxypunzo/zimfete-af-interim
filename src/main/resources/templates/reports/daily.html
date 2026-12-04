@@ -14,6 +14,7 @@
   </form>
 
   <h2 th:text="${r.title}"></h2>
+  <div th:replace="~{reports/coverage :: coverage(${coverage})}"></div>
   <div class="grid g2">
     <div>
       <div class="table-wrap"><table>
@@ -38,7 +39,7 @@
         <thead><tr><th>Outflow</th><th class="r">Amount ($)</th></tr></thead>
         <tbody>
         <tr th:each="e : ${r.expensesByCategory}"><td th:text="${e.key}"></td><td class="r" th:text="${#numbers.formatDecimal(e.value, 1, 'COMMA', 2, 'POINT')}"></td></tr>
-        <tr th:if="${#maps.isEmpty(r.expensesByCategory)}"><td colspan="2" class="muted">No expenditure.</td></tr>
+        <tr th:if="${#maps.isEmpty(r.expensesByCategory)}"><td colspan="2" class="muted">No operating expenditure recorded. Check the return coverage before treating this as zero.</td></tr>
         <tr class="total"><td>Operating expenditure</td><td class="r" th:text="${#numbers.formatDecimal(r.expensesTotal, 1, 'COMMA', 2, 'POINT')}"></td></tr>
         <tr th:each="p : ${r.disbursements}"><td th:text="'Loan (project): ' + ${p.client.fullName} + ', ' + ${p.assetLabel}"></td>
           <td class="r" th:text="${#numbers.formatDecimal(p.disbursedAmount, 1, 'COMMA', 2, 'POINT')}"></td></tr>
@@ -46,7 +47,8 @@
           <td class="r" th:text="${#numbers.formatDecimal(e.amount, 1, 'COMMA', 2, 'POINT')}"></td></tr>
         <tr class="total"><td>Funds disbursed to projects</td><td class="r" th:text="${#numbers.formatDecimal(r.disbursementsTotal, 1, 'COMMA', 2, 'POINT')}"></td></tr>
         <tr class="total"><td>TOTAL OUTFLOW</td><td class="r" th:text="${#numbers.formatDecimal(r.outflowTotal, 1, 'COMMA', 2, 'POINT')}"></td></tr>
-        <tr class="total"><td>NET CASH (inflow − outflow)</td><td class="r" th:classappend="${r.net.signum() < 0} ? 'red'" th:text="${#numbers.formatDecimal(r.net, 1, 'COMMA', 2, 'POINT')}"></td></tr>
+        <tr class="total"><td>Collections less recorded outflows</td><td class="r" th:classappend="${r.net.signum() < 0} ? 'red'" th:text="${#numbers.formatDecimal(r.net, 1, 'COMMA', 2, 'POINT')}"></td></tr>
+        <tr><td>Payments awaiting classification (excluded above)</td><td th:text="${r.reviewPaymentsTotal}"></td></tr>
         <tr><td>New SACCO members</td><td class="r" th:text="${r.newMembers}"></td></tr>
         <tr><td>New clients</td><td class="r" th:text="${r.newClients}"></td></tr>
         <tr><td>Accounts opened</td><td class="r" th:text="${r.accountsOpened}"></td></tr>
@@ -55,6 +57,14 @@
     </div>
   </div>
 
+  <p>This difference is not a confirmed closing cash balance. Customer deposits and repayments are not earned income or profit.
+    Reconcile opening cash, banking, transfers and payments separately.</p>
+  <h2>Itemised expenditure and payments needing review</h2>
+  <p><a th:href="@{/expenses(from=${from},to=${to},branchId=${branchId})}">Open expenditure to review classification</a></p>
+  <div class="table-wrap"><table><thead><tr><th>Payment date</th><th>Branch</th><th>Recipient</th><th>Purpose</th><th>Reference</th><th>Amount</th><th>Classification / evidence</th></tr></thead>
+    <tbody><tr th:each="e : ${r.expenses}"><td th:text="${e.expenseDate}"></td><td th:text="${e.branch.name}"></td><td th:text="${e.payee}"></td><td th:text="${e.description}"></td><td th:text="${e.voucherNo}"></td><td th:text="${e.amount}"></td><td th:text="${e.category}"></td></tr>
+    <tr th:each="e : ${r.paymentsAwaitingReview}"><td th:text="${e.expenseDate}"></td><td th:text="${e.branch.name}"></td><td th:text="${e.payee}"></td><td th:text="${e.description}"></td><td th:text="${e.voucherNo}"></td><td th:text="${e.amount}"></td><td>Needs review — excluded from confirmed outflows. <span th:text="${e.reviewNotes}"></span></td></tr></tbody>
+  </table></div>
   <h2>Receipts in detail</h2>
   <div class="table-wrap"><table>
     <thead><tr><th>Date</th><th>Receipt</th><th>Branch</th><th>Paid by</th><th>Type</th><th>Account / project</th><th class="r">Amount</th></tr></thead>

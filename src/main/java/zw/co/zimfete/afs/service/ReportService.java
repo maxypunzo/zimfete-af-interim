@@ -44,6 +44,7 @@ public class ReportService {
     public record CashReport(LocalDate from, LocalDate to, Branch branch,
                              List<Receipt> receipts, List<Expense> expenses, List<Project> disbursements,
                              List<Expense> oldDisbursements,
+                             List<Expense> paymentsAwaitingReview,
                              Map<ReceiptType, BigDecimal> byType, Map<ReceiptType, Long> countByType,
                              Map<String, BigDecimal> byPaymentMethod, Map<String, BigDecimal> expensesByCategory,
                              BigDecimal incomeTotal, BigDecimal collectionsTotal, BigDecimal receiptsTotal,
@@ -60,6 +61,7 @@ public class ReportService {
         public BigDecimal getOutflowTotal() {
             return expensesTotal.add(disbursementsTotal);
         }
+        public BigDecimal getReviewPaymentsTotal() { return sum(paymentsAwaitingReview.stream().map(Expense::getAmount)); }
 
         public String getTitle() {
             String where = branch == null ? "All branches" : branch.getLabel();
@@ -74,8 +76,9 @@ public class ReportService {
                 .sorted(Comparator.comparing(Receipt::getReceiptDate).thenComparing(Receipt::getId)).toList();
         List<Expense> allOut = expenses.find(from, to, branchId).stream()
                 .sorted(Comparator.comparing(Expense::getExpenseDate).thenComparing(Expense::getId)).toList();
-        List<Expense> es = allOut.stream().filter(e -> !e.isProjectDisbursement()).toList();
-        List<Expense> oldDs = allOut.stream().filter(Expense::isProjectDisbursement).toList();
+        List<Expense> pending = allOut.stream().filter(Expense::isReviewRequired).toList();
+        List<Expense> es = allOut.stream().filter(e -> !e.isProjectDisbursement() && !e.isReviewRequired()).toList();
+        List<Expense> oldDs = allOut.stream().filter(e -> e.isProjectDisbursement() && !e.isReviewRequired()).toList();
         List<Project> ds = projects.disbursedBetween(from, to, branchId);
 
         Map<ReceiptType, BigDecimal> byType = new EnumMap<>(ReceiptType.class);
@@ -99,7 +102,7 @@ public class ReportService {
         BigDecimal spent = sum(es.stream().map(Expense::getAmount));
         BigDecimal disbursed = sum(ds.stream().map(Project::getDisbursedAmount)).add(sum(oldDs.stream().map(Expense::getAmount)));
 
-        return new CashReport(from, to, branch, rs, es, ds, oldDs, byType, count, byMethod, byCat,
+        return new CashReport(from, to, branch, rs, es, ds, oldDs, pending, byType, count, byMethod, byCat,
                 income, collections, total, spent, disbursed, total.subtract(spent).subtract(disbursed),
                 clients.countRegistered(from, to, branchId), clients.countJoined(from, to, branchId),
                 accounts.countOpened(from, to, branchId));
@@ -120,14 +123,16 @@ public class ReportService {
         sb.append("Deposits & repayments: $").append(money(r.collectionsTotal())).append("\n");
         sb.append("*Total inflow: $").append(money(r.receiptsTotal())).append("*\n\n");
         sb.append("*OUTFLOW*\n");
-        if (r.expenses().isEmpty() && r.disbursements().isEmpty()) sb.append("• None\n");
+        if (r.expenses().isEmpty() && r.disbursements().isEmpty() && r.oldDisbursements().isEmpty()) sb.append("• No confirmed expenditure recorded; check return coverage.\n");
         r.expensesByCategory().forEach((k, v) -> sb.append("• ").append(k).append(": $").append(money(v)).append("\n"));
         r.disbursements().forEach(p -> sb.append("• Loan (project) ").append(p.getClient().getFullName()).append(", ")
                 .append(p.getAssetLabel()).append(": $").append(money(p.getDisbursedAmount())).append("\n"));
         r.oldDisbursements().forEach(e -> sb.append("• Loan (project) ").append(e.getPayee() == null ? "" : e.getPayee()).append(", ")
                 .append(e.getDescription() == null ? "" : e.getDescription()).append(": $").append(money(e.getAmount())).append("\n"));
         sb.append("*Total outflow: $").append(money(r.getOutflowTotal())).append("*\n\n");
-        sb.append("*NET CASH: $").append(money(r.net())).append("*\n");
+        sb.append("*Collections less recorded outflows: $").append(money(r.net())).append("*\n");
+        if (!r.paymentsAwaitingReview().isEmpty()) sb.append("Payments awaiting classification (not included above): $").append(money(r.getReviewPaymentsTotal())).append("\n");
+        sb.append("This difference is not a confirmed closing cash balance. Customer deposits and repayments are not earned income or profit.\n");
         sb.append("New SACCO members: ").append(r.newMembers()).append(" | New clients: ").append(r.newClients())
                 .append(" | Accounts opened: ").append(r.accountsOpened()).append("\n");
         List<Receipt> deposits = r.receipts().stream().filter(x -> x.getType() == ReceiptType.ASSET_DEPOSIT).toList();

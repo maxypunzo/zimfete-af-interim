@@ -40,8 +40,17 @@ public class Expense {
      * not as operating expenditure.
      */
     private Boolean projectDisbursement = Boolean.FALSE;
+    private Boolean reviewRequired = Boolean.FALSE;
+    private LocalDate reportDate;
+    @Column(length = 1000) private String reviewNotes;
 
     public Long getId() { return id; }
+    public boolean isReviewRequired() { return Boolean.TRUE.equals(reviewRequired); }
+    public void setReviewRequired(boolean value) { reviewRequired = value; }
+    public LocalDate getReportDate() { return reportDate; }
+    public void setReportDate(LocalDate value) { reportDate = value; }
+    public String getReviewNotes() { return reviewNotes; }
+    public void setReviewNotes(String value) { reviewNotes = value; }
     public LocalDate getExpenseDate() { return expenseDate; }
     public void setExpenseDate(LocalDate expenseDate) { this.expenseDate = expenseDate; }
     public Branch getBranch() { return branch; }

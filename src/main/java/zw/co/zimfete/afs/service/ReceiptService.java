@@ -41,6 +41,7 @@ public class ReceiptService {
 
     @Transactional
     public Receipt record(ReceiptRequest req) {
+        if (req.hasMembershipSplit()) return recordMembershipSplit(req);
         if (req.getOpeningAllocation() != null || req.getDepositAllocation() != null) return recordSplit(req);
         return recordAllocation(req, null);
     }
@@ -50,9 +51,43 @@ public class ReceiptService {
     public Receipt recordImportedDepositPending(ReceiptRequest req) {
         if (req.getType() != ReceiptType.ASSET_DEPOSIT || !Receipt.SOURCE_IMPORT.equals(req.getSource())
                 || req.getAccountId() == null || req.getProjectId() != null
-                || req.getOpeningAllocation() != null || req.getDepositAllocation() != null)
+                || req.getOpeningAllocation() != null || req.getDepositAllocation() != null || req.hasMembershipSplit())
             throw new BusinessException("Only an imported account deposit may wait for project allocation.");
         return recordAllocation(req, null, true);
+    }
+
+    private Receipt recordMembershipSplit(ReceiptRequest req) {
+        if (req.getOpeningAllocation() != null || req.getDepositAllocation() != null)
+            throw new BusinessException("Use only one split payment section per receipt.");
+        if (req.getType() != ReceiptType.JOINING_FEE)
+            throw new BusinessException("Choose Joining fee under For for a joining fee and subscription split.");
+        BigDecimal joining = req.getJoiningAllocation();
+        BigDecimal subscription = req.getSubscriptionAllocation();
+        if (joining == null || subscription == null || joining.signum() <= 0 || subscription.signum() <= 0)
+            throw new BusinessException("Enter positive joining-fee and subscription allocations.");
+        if (req.getAmount() == null || joining.add(subscription).compareTo(req.getAmount()) != 0)
+            throw new BusinessException("Allocations must equal the total payment amount.");
+        if (req.getReceiptNo() == null || req.getReceiptNo().isBlank())
+            throw new BusinessException("Enter the physical receipt number for this split payment.");
+
+        ReceiptRequest firstLine = copyPayment(req);
+        firstLine.setType(ReceiptType.JOINING_FEE);
+        firstLine.setClientId(req.getClientId());
+        firstLine.setAccountId(req.getAccountId());
+        firstLine.setProjectId(req.getProjectId());
+        firstLine.setAmount(joining);
+        Receipt first = recordAllocation(firstLine, null);
+
+        ReceiptRequest secondLine = copyPayment(req);
+        secondLine.setType(ReceiptType.SUBSCRIPTION);
+        secondLine.setClientId(first.getClient().getId());
+        secondLine.setBranchId(first.getBranch().getId());
+        secondLine.setReceiptDate(first.getReceiptDate());
+        secondLine.setAmount(subscription);
+        secondLine.setMonths(req.getMonths());
+        first.getPayment().setTotal(req.getAmount());
+        recordAllocation(secondLine, first.getPayment());
+        return first;
     }
 
     private Receipt recordSplit(ReceiptRequest req) {

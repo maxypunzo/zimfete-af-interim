@@ -20,6 +20,9 @@ public interface AssetAccountRepository extends JpaRepository<AssetAccount, Long
 
     List<AssetAccount> findAllByOrderByOpenedDateDescIdDesc();
 
+    @Query("select a from AssetAccount a where a.openedDate between :from and :to and (:branchId is null or a.branch.id = :branchId) order by a.openedDate desc, a.id desc")
+    List<AssetAccount> findOpened(@Param("from") LocalDate from, @Param("to") LocalDate to, @Param("branchId") Long branchId);
+
     @Query("select count(a) from AssetAccount a where a.openedDate between :from and :to and (:branchId is null or a.branch.id = :branchId)")
     long countOpened(@Param("from") LocalDate from, @Param("to") LocalDate to, @Param("branchId") Long branchId);
 }

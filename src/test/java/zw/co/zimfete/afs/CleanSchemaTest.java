@@ -24,13 +24,13 @@ class CleanSchemaTest {
             sql.update("UPDATE BRANCH SET CODE=? WHERE CODE=?", codes[1], codes[0]);
         }
         seeder.run(null);
-        assertThat(branches.count()).isEqualTo(7);
+        assertThat(branches.count()).isEqualTo(8);
         assertThat(branches.findByCode("MRE")).isEmpty();
         assertThat(branches.findByCode("MDA")).isEmpty();
         assertThat(branches.findByCode("WED")).isEmpty();
     }
     @Test void currentSchemaStartsEmptyWithoutLegacyColumnsOrCustomerCorrection() {
-        assertThat(sql.queryForObject("SELECT COUNT(*) FROM BRANCH", Long.class)).isEqualTo(7);
+        assertThat(sql.queryForObject("SELECT COUNT(*) FROM BRANCH", Long.class)).isEqualTo(8);
         for (String table : new String[]{"CLIENT", "ASSET_ACCOUNT", "PROJECT", "RECEIPT", "RECEIPT_PAYMENT", "EXPENSE"})
             assertThat(sql.queryForObject("SELECT COUNT(*) FROM " + table, Long.class)).isZero();
         assertThat(sql.queryForList("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME='ASSET_ACCOUNT'", String.class))

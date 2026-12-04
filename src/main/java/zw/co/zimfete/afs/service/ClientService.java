@@ -33,8 +33,9 @@ public class ClientService {
 
     @Transactional
     public Client register(RegistrationRequest req, String source) {
-        if (!req.isJoinSacco() && (!isBlank(req.getMembership().getJoiningReceiptNo()) || !isBlank(req.getMembership().getSubsReceiptNo())))
-            throw new BusinessException("Select SACCO enrolment to record membership payments, or clear their receipt numbers.");
+        if (!req.isJoinSacco() && (!isBlank(req.getMembership().getJoiningReceiptNo())
+                || !isBlank(req.getMembership().getSubsReceiptNo()) || req.getMembership().getSplitReceiptTotal() != null))
+            throw new BusinessException("Select SACCO enrolment to record membership payments, or clear the membership receipt fields.");
         if (!req.isOpenAccount() && (orPayment(req.getProject().getInitialDeposit())
                 || !isBlank(req.getProject().getDepositReceiptNo()) || !isBlank(req.getAccount().getOpeningReceiptNo())))
             throw new BusinessException("Select Open asset finance account to record its payment, or clear the payment fields.");
@@ -95,6 +96,18 @@ public class ClientService {
     /** Makes a veteran-community client a SACCO member and receipts what they paid. */
     @Transactional
     public Client enrol(Long clientId, MembershipRequest req, String source) {
+        boolean split = req.getSplitReceiptTotal() != null;
+        BigDecimal joining = ReceiptType.JOINING_FEE.getStandardAmount();
+        BigDecimal subscription = req.getSubsMonths() == null ? BigDecimal.ZERO
+                : ReceiptType.SUBSCRIPTION.getStandardAmount().multiply(BigDecimal.valueOf(req.getSubsMonths()));
+        if (split) {
+            if (!req.isPayJoiningFee() || subscription.signum() <= 0)
+                throw new BusinessException("For a split receipt, tick Joining fee paid and enter the subscription months paid.");
+            if (isBlank(req.getJoiningReceiptNo()) || !isBlank(req.getSubsReceiptNo()))
+                throw new BusinessException("Enter the physical number in the joining fee receipt field only for a split receipt.");
+            if (req.getSplitReceiptTotal().compareTo(joining.add(subscription)) != 0)
+                throw new BusinessException("The split receipt total must equal the joining fee plus the subscription: $" + joining.add(subscription) + ".");
+        }
         if (!req.isPayJoiningFee() && !isBlank(req.getJoiningReceiptNo()))
             throw new BusinessException("Select joining-fee payment or clear its receipt number.");
         if ((req.getSubsMonths() == null || req.getSubsMonths() <= 0) && !isBlank(req.getSubsReceiptNo()))
@@ -113,14 +126,21 @@ public class ClientService {
         if (!isBlank(req.getRelatedVeteran())) c.setRelatedVeteran(req.getRelatedVeteran().trim());
         clients.saveAndFlush(c);
 
-        if (req.isPayJoiningFee()) {
-            receiptService.record(fee(c, since, ReceiptType.JOINING_FEE, ReceiptType.JOINING_FEE.getStandardAmount(), req.getJoiningReceiptNo(), req, source));
-        }
-        if (req.getSubsMonths() != null && req.getSubsMonths() > 0) {
-            ReceiptRequest subs = fee(c, since, ReceiptType.SUBSCRIPTION,
-                    ReceiptType.SUBSCRIPTION.getStandardAmount().multiply(BigDecimal.valueOf(req.getSubsMonths())), req.getSubsReceiptNo(), req, source);
-            subs.setMonths(req.getSubsMonths());
-            receiptService.record(subs);
+        if (split) {
+            ReceiptRequest payment = fee(c, since, ReceiptType.JOINING_FEE, req.getSplitReceiptTotal(), req.getJoiningReceiptNo(), req, source);
+            payment.setJoiningAllocation(joining);
+            payment.setSubscriptionAllocation(subscription);
+            payment.setMonths(req.getSubsMonths());
+            receiptService.record(payment);
+        } else {
+            if (req.isPayJoiningFee()) {
+                receiptService.record(fee(c, since, ReceiptType.JOINING_FEE, joining, req.getJoiningReceiptNo(), req, source));
+            }
+            if (subscription.signum() > 0) {
+                ReceiptRequest subs = fee(c, since, ReceiptType.SUBSCRIPTION, subscription, req.getSubsReceiptNo(), req, source);
+                subs.setMonths(req.getSubsMonths());
+                receiptService.record(subs);
+            }
         }
         status.recalcClient(c);
         return c;

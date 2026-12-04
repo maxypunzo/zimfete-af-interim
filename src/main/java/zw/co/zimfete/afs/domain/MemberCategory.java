@@ -10,7 +10,9 @@ public enum MemberCategory {
     EX_DETAINEE("Ex-political prisoner / detainee / restrictee", "EPD"),
     WIDOW("Widow / widower of a veteran", "Widow"),
     DESCENDANT("Child / descendant of a veteran", "Desc"),
-    NOT_VETERAN("Not veteran community", "-"),
+    SPOUSE("Spouse of a veteran", "Spouse"),
+    EX_COMBATANT("Ex-combat / combatant", "EX_COMBAT"),
+    NOT_VETERAN("" + "Not veteran community", "-"),
     /** Brought over from the old register, which did not record categories: to be confirmed. */
     UNKNOWN("Not recorded (to confirm)", "?");
 
@@ -37,6 +39,8 @@ public enum MemberCategory {
         if (t.contains("COLLAB")) return WAR_COLLABORATOR;
         if (t.contains("DETAIN") || t.contains("PRISON") || t.contains("RESTRICT")) return EX_DETAINEE;
         if (t.contains("WIDOW")) return WIDOW;
+        if (t.contains("SOUSE")) return SPOUSE;
+        if (t.contains("COMBAT")) return EX_COMBATANT;
         if (t.contains("DESC") || t.contains("CHILD") || t.contains("SON") || t.contains("DAUGHTER")) return DESCENDANT;
         if (t.equals("NONE") || t.equals("NO") || t.contains("NOTVET") || t.contains("NONVET")) return NOT_VETERAN;
         return null;

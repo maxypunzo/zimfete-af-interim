@@ -1,19 +1,27 @@
 <html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Expenditure', 'expenses', ~{::section})}">
 <section>
   <h1>Expenditure</h1>
+  <p>Record one line per payment, using the original payment date and a stable voucher/internal reference.
+    A daily declaration is recorded separately; its totals never create payments.</p>
   <form class="card" method="post" th:action="@{/expenses}">
     <h2 style="margin-top:0">Record a payment out</h2>
     <div class="form-grid">
       <div><label>Branch</label><select name="branchId"><option th:each="b : ${branches}" th:value="${b.id}" th:text="${b.label}" th:selected="${b.id == hqBranchId}"></option></select></div>
       <div><label>Date</label><input type="date" name="expenseDate" th:value="${today}" required></div>
       <div><label>Category</label><select name="category"><option th:each="c : ${expenseCategories}" th:value="${c}" th:text="${c}"></option></select></div>
-      <div><label>Description</label><input name="description"></div>
-      <div><label>Paid to</label><input name="payee"></div>
-      <div><label>Voucher no</label><input name="voucherNo"></div>
+      <div><label>Description / purpose</label><input name="description" maxlength="255" required></div>
+      <div><label>Paid to / reported recipient</label><input name="payee" maxlength="255" required></div>
+      <div><label>Stable voucher / internal reference</label><input name="voucherNo" maxlength="255" required></div>
+      <div><label>Reported on (blank = payment date)</label><input type="date" name="reportDate"></div>
+      <div><label>Payment kind</label><select name="paymentKind"><option value="OPERATING">Confirmed operating expenditure</option><option value="REVIEW">Needs classification review</option></select></div>
+      <div><label>Currency</label><input name="currency" value="USD" required></div>
+      <div><label>Source / follow-up notes</label><input name="notes" maxlength="1000"></div>
       <div><label>Amount ($)</label><input type="number" step="0.01" min="0.01" name="amount" required></div>
       <div style="align-self:end"><button type="submit" class="orange">Save</button></div>
     </div>
   </form>
+  <p>For unclear claims or payments such as “Account $60”, choose <strong>Needs classification review</strong> and retain the clerk's wording.
+    They stay outside confirmed operating expenditure. Verify foreign-currency conversions before entering USD amounts.</p>
   <form class="inline card" method="get" th:action="@{/expenses}">
     <div><label>From</label><input type="date" name="from" th:value="${from}"></div>
     <div><label>To</label><input type="date" name="to" th:value="${to}"></div>
@@ -27,14 +35,23 @@
       <td th:text="${#temporals.format(e.expenseDate, 'dd/MM/yyyy')}"></td>
       <td th:text="${e.branch.name}"></td>
       <td th:text="${e.category}"></td>
-      <td th:text="${e.description}"></td>
+      <td><span th:text="${e.description}"></span><p class="muted" th:text="${e.reviewNotes}"></p>
+        <p th:if="${e.reportDate != null and e.reportDate != e.expenseDate}" th:text="'Reported on ' + ${e.reportDate}"></p>
+        <strong th:if="${e.reviewRequired}">Needs classification review — excluded from operating expenditure</strong>
+        <form th:if="${e.reviewRequired}" method="post" th:action="@{/expenses/{id}/classify(id=${e.id})}">
+          <label>Confirmed operating category</label><select name="category"><option th:each="c : ${expenseCategories}" th:value="${c}" th:text="${c}"></option></select>
+          <label>Evidence / reason</label><input name="reason" required maxlength="600">
+          <button type="submit" class="sm">Confirm as operating expenditure</button>
+        </form>
+      </td>
       <td th:text="${e.payee}"></td>
       <td th:text="${e.voucherNo}"></td>
       <td class="r" th:text="${#numbers.formatDecimal(e.amount, 1, 'COMMA', 2, 'POINT')}"></td>
       <td th:text="${e.source}"></td>
       <td><form method="post" th:action="@{/expenses/{id}/delete(id=${e.id})}" onsubmit="return confirm('Delete this line?')"><button class="sm danger">Delete</button></form></td>
     </tr>
-    <tr class="total"><td colspan="6">Total</td><td class="r" th:text="${#numbers.formatDecimal(total, 1, 'COMMA', 2, 'POINT')}"></td><td colspan="2"></td></tr>
+    <tr class="total"><td colspan="6">Confirmed operating expenditure</td><td class="r" th:text="${#numbers.formatDecimal(total, 1, 'COMMA', 2, 'POINT')}"></td><td colspan="2"></td></tr>
+    <tr class="total"><td colspan="6">Payments awaiting classification (excluded above)</td><td class="r" th:text="${#numbers.formatDecimal(reviewTotal, 1, 'COMMA', 2, 'POINT')}"></td><td colspan="2"></td></tr>
     </tbody>
   </table></div>
 </section>

@@ -1,5 +1,6 @@
 package zw.co.zimfete.afs.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import zw.co.zimfete.afs.domain.MemberCategory;
 
@@ -13,6 +14,7 @@ public class MembershipRequest {
     private String joiningReceiptNo;
     private Integer subsMonths = 1;
     private String subsReceiptNo;
+    private BigDecimal splitReceiptTotal;
     private String paymentMethod = "Cash";
     private String capturedBy;
 
@@ -32,6 +34,8 @@ public class MembershipRequest {
     public void setSubsMonths(Integer subsMonths) { this.subsMonths = subsMonths; }
     public String getSubsReceiptNo() { return subsReceiptNo; }
     public void setSubsReceiptNo(String subsReceiptNo) { this.subsReceiptNo = subsReceiptNo; }
+    public BigDecimal getSplitReceiptTotal() { return splitReceiptTotal; }
+    public void setSplitReceiptTotal(BigDecimal splitReceiptTotal) { this.splitReceiptTotal = splitReceiptTotal; }
     public String getPaymentMethod() { return paymentMethod; }
     public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
     public String getCapturedBy() { return capturedBy; }

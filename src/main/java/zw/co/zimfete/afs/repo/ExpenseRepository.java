@@ -17,4 +17,6 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long> {
     List<Expense> find(@Param("from") LocalDate from, @Param("to") LocalDate to, @Param("branchId") Long branchId);
 
     boolean existsByBranchIdAndVoucherNoIgnoreCaseAndExpenseDate(Long branchId, String voucherNo, LocalDate date);
+    List<Expense> findByBranchIdAndVoucherNoIgnoreCase(Long branchId, String voucherNo);
+    List<Expense> findByReportDateBetweenOrderByReportDateAsc(LocalDate from, LocalDate to);
 }

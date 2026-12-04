@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import zw.co.zimfete.afs.domain.ReceiptType;
 import zw.co.zimfete.afs.service.ExcelExportService;
 import zw.co.zimfete.afs.service.ReportService;
+import zw.co.zimfete.afs.service.DistrictReturnReportService;
 
 @Controller
 @RequestMapping("/reports")
@@ -21,10 +22,12 @@ public class ReportController {
 
     private final ReportService reports;
     private final ExcelExportService excel;
+    private final DistrictReturnReportService returns;
 
-    public ReportController(ReportService reports, ExcelExportService excel) {
+    public ReportController(ReportService reports, ExcelExportService excel, DistrictReturnReportService returns) {
         this.reports = reports;
         this.excel = excel;
+        this.returns = returns;
     }
 
     /** Daily (or any date range) income & expenditure — what the clerk sends to the WhatsApp group. */
@@ -37,7 +40,9 @@ public class ReportController {
         Long b = Boolean.TRUE.equals(all) ? null : branchId != null ? branchId : (Long) model.getAttribute("hqBranchId");
         ReportService.CashReport r = reports.cashReport(f, t, b);
         model.addAttribute("r", r);
-        model.addAttribute("whatsapp", reports.whatsappText(r));
+        var coverage = returns.coverage(f, t, b);
+        model.addAttribute("coverage", coverage);
+        model.addAttribute("whatsapp", reports.whatsappText(r) + returns.whatsapp(coverage));
         model.addAttribute("from", f);
         model.addAttribute("to", t);
         model.addAttribute("branchId", b);
@@ -50,6 +55,7 @@ public class ReportController {
                           @RequestParam(required = false) Long branchId, Model model) {
         YearMonth m = month != null ? month : YearMonth.now();
         model.addAttribute("m", reports.monthly(m, branchId));
+        model.addAttribute("coverage", returns.coverage(m.atDay(1), m.atEndOfMonth(), branchId));
         model.addAttribute("month", m);
         model.addAttribute("branchId", branchId);
         model.addAttribute("types", ReceiptType.values());

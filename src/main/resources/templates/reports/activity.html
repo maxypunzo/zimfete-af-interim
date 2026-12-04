@@ -1,0 +1,24 @@
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Activity reports', 'activity', ~{::section})}">
+<section>
+  <h1>Activity reports</h1>
+  <form class="inline card" method="get" th:action="@{/reports/activity}">
+    <div><label>Report</label><select name="activity"><option th:each="a : ${activities}" th:value="${a}" th:text="${a.label}" th:selected="${a == activity}"></option></select></div>
+    <div><label>Month</label><input type="month" name="month" required th:value="${month}"></div>
+    <div><label>Branch</label><select th:replace="~{fragments :: branchFilter(${branchId}, 'All branches')}"></select></div>
+    <button type="submit">Generate report</button>
+  </form>
+  <h2 th:text="${activity.label}"></h2>
+  <p><span th:text="${month}"></span> · <span th:text="${r.branch}"></span> · <strong th:text="${r.rows.size()}"></strong> records</p>
+  <p th:if="${r.accounts}">Selected by account opened date, including accounts without a project. Status is current. Opening fee payments are available as a separate report.</p>
+  <p th:unless="${r.accounts}">Selected by receipt date and collecting branch. Reversed receipts and balances brought forward are excluded. Split receipts show only the amount allocated to this activity. Records count transactions, not unique clients.</p>
+  <p th:unless="${r.accounts}">Total received: $<strong th:text="${#numbers.formatDecimal(r.total, 1, 'COMMA', 2, 'POINT')}"></strong></p>
+  <p><a class="btn" th:href="@{/reports/activity/download.xlsx(activity=${activity},month=${month},branchId=${branchId})}">Download Excel</a> <button type="button" class="alt" onclick="window.print()">Print</button></p>
+  <p th:if="${#lists.isEmpty(r.rows)}">No matching records for this month and branch.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th th:text="${r.accounts ? 'Opened date' : 'Receipt date'}"></th><th>Branch</th><th th:text="${r.accounts ? 'Client' : 'Payer'}"></th><th>Account</th>
+      <th th:if="${r.accounts}">Current status</th><th th:unless="${r.accounts}">Receipt number</th><th th:unless="${r.accounts}">Project</th><th th:unless="${r.accounts}">Payment method</th><th th:unless="${r.accounts}" class="r">Amount USD</th></tr></thead>
+    <tbody><tr th:each="row : ${r.rows}"><td th:text="${row.date}"></td><td th:text="${row.branch}"></td><td th:text="${row.client}"></td><td th:text="${row.account}"></td>
+      <td th:if="${r.accounts}" th:text="${row.status}"></td><td th:unless="${r.accounts}" th:text="${row.reference}"></td><td th:unless="${r.accounts}" th:text="${row.project}"></td><td th:unless="${r.accounts}" th:text="${row.method}"></td><td th:unless="${r.accounts}" class="r" th:text="${#numbers.formatDecimal(row.amount, 1, 'COMMA', 2, 'POINT')}"></td></tr></tbody>
+  </table></div>
+</section>
+</html>

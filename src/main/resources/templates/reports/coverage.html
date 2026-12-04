@@ -1,0 +1,30 @@
+<div xmlns:th="http://www.thymeleaf.org" th:fragment="coverage(c)">
+  <h2>District return coverage and reconciliation</h2>
+  <p><strong th:text="${c.received}"></strong> of <strong th:text="${c.expected}"></strong> expected branch-day returns received
+    (<span th:text="${c.percent}"></span>%); <strong th:text="${c.missing}"></strong> missing;
+    <strong th:text="${c.attention}"></strong> received returns need follow-up.</p>
+  <p>Reported inquiries: physical <strong th:text="${c.physical}"></strong>, phone <strong th:text="${c.phone}"></strong>.
+    Totals include known counts only. Missing submissions and blank fields are not confirmed zeros.</p>
+  <p>Reported collection controls: <strong th:text="${c.declaredCollections == null ? 'Not reported' : '$' + #numbers.formatDecimal(c.declaredCollections,1,'COMMA',2,'POINT')}"></strong>;
+    reported payment controls: <strong th:text="${c.declaredPayments == null ? 'Not reported' : '$' + #numbers.formatDecimal(c.declaredPayments,1,'COMMA',2,'POINT')}"></strong>.
+    These are compared with captured transactions, never added to cash totals.</p>
+  <p class="muted">Coverage uses configured operating branches and calendar days through today. A missing return can still have captured transactions.
+    Payment-date totals and report-date declarations may differ for delayed reporting.</p>
+  <div class="actions no-print"><a class="btn orange" th:href="@{/district-daily}">Record a daily declaration</a><a class="btn alt" th:href="@{/expenses}">Expenditure and payments to review</a></div>
+  <div class="table-wrap"><table><thead><tr><th>Branch</th><th>Received / expected</th><th>Missing</th><th>Follow-up</th><th>Physical inquiries</th><th>Phone inquiries</th></tr></thead>
+    <tbody><tr th:each="b : ${c.branches}"><td th:text="${b.branch.name}"></td><td th:text="${b.received} + ' / ' + ${b.expected}"></td>
+      <td th:text="${b.missing}"></td><td th:text="${b.attention}"></td><td th:text="${b.physical == null ? 'Not reported' : b.physical}"></td><td th:text="${b.phone == null ? 'Not reported' : b.phone}"></td></tr></tbody>
+  </table></div>
+  <details th:attr="open=${c.expected <= 8 ? 'open' : null}"><summary>Daily declarations, missing reports and follow-up</summary>
+    <div class="table-wrap"><table><thead><tr><th>Date / branch</th><th>Status</th><th>Reported collections</th><th>Captured receipts</th><th>Reported payments</th><th>Itemised by report date</th><th>Operating costs by payment date</th><th>Review payments</th><th>Follow-up / notes</th></tr></thead>
+      <tbody><tr th:each="row : ${c.rows}">
+        <td><a th:href="@{/district-daily(branchId=${row.branch.id},date=${row.date})}" th:text="${row.date} + ' · ' + ${row.branch.name}"></a></td><td th:text="${row.status}"></td>
+        <td th:text="${row.declaration == null or row.declaration.reportedCollections == null ? 'Not reported' : row.declaration.reportedCollections}"></td>
+        <td th:text="${row.capturedCollections}"></td>
+        <td th:text="${row.declaration == null or row.declaration.reportedExpenditure == null ? 'Not reported' : row.declaration.reportedExpenditure == 0 ? 'Confirmed zero' : row.declaration.reportedExpenditure}"></td>
+        <td th:text="${row.reportedPaymentLines}"></td><td th:text="${row.paidOperating}"></td><td th:text="${row.reviewPayments}"></td>
+        <td><span th:text="${row.followup}"></span><p th:if="${row.declaration != null}" th:text="${row.declaration.notes}"></p></td>
+      </tr></tbody>
+    </table></div>
+  </details>
+</div>

@@ -2,7 +2,7 @@ package zw.co.zimfete.afs.domain;
 
 import jakarta.persistence.*;
 
-/** One of the seven ZimFete branches. The branch code prefixes every account, member and receipt number. */
+/** A ZimFete branch. Its code prefixes account, member and receipt numbers. */
 @Entity
 public class Branch {
     @Id

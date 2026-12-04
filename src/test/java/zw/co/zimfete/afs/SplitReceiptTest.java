@@ -34,6 +34,61 @@ class SplitReceiptTest {
     @Autowired ReceiptAllocationChangeRepository allocationChanges;
 
     @Test
+    void registersNewMemberAndSplitsTheirFirstPhysicalReceiptInOneSave() throws Exception {
+        Branch branch = branches.findByCode("MRE").orElseThrow();
+        long before = payments.count();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/clients/new")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("branchId", branch.getId().toString()).param("firstName", "New split member")
+                .param("category", "DESCENDANT").param("joinSacco", "true")
+                .param("membership.payJoiningFee", "true").param("membership.subsMonths", "1")
+                .param("membership.joiningReceiptNo", "0011").param("membership.splitReceiptTotal", "11"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern("/clients/*"));
+        var lines = receipts.findByBranchIdAndReceiptNoIgnoreCaseOrderByIdAsc(branch.getId(), "0011");
+        assertThat(payments.count()).isEqualTo(before + 1);
+        assertThat(lines).extracting(Receipt::getType).containsExactly(ReceiptType.JOINING_FEE, ReceiptType.SUBSCRIPTION);
+        assertThat(lines.get(0).getAmount()).isEqualByComparingTo("10");
+        assertThat(lines.get(1).getAmount()).isEqualByComparingTo("1");
+        assertThat(lines.get(1).getMonths()).isEqualTo(1);
+        assertThat(lines.get(0).getPayment()).isSameAs(lines.get(1).getPayment());
+        assertThat(lines.get(0).getPaymentTotal()).isEqualByComparingTo("11");
+        assertThat(lines.get(0).getClient().isSaccoMember()).isTrue();
+        assertThat(lines.get(0).getClient().isJoiningFeePaid()).isTrue();
+    }
+
+    @Test
+    void recordsJoiningFeeAndSubscriptionOnOnePhysicalReceipt() throws Exception {
+        RegistrationRequest person = new RegistrationRequest();
+        person.setFirstName("Membership split payer");
+        person.setBranchId(branches.findByCode("MRE").orElseThrow().getId());
+        person.setCategory(MemberCategory.DESCENDANT);
+        person.setJoinSacco(true);
+        person.getMembership().setPayJoiningFee(false);
+        person.getMembership().setSubsMonths(0);
+        Client member = clients.register(person, "MANUAL");
+        long before = payments.count();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/receipts/new")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("clientId", member.getId().toString()).param("type", "JOINING_FEE")
+                .param("amount", "11").param("receiptNo", "MEM-SPLIT-0001")
+                .param("joiningAllocation", "10").param("subscriptionAllocation", "1"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern("/receipts/*"));
+        var lines = receipts.findByBranchIdAndReceiptNoIgnoreCaseOrderByIdAsc(member.getBranch().getId(), "MEM-SPLIT-0001");
+        assertThat(payments.count()).isEqualTo(before + 1);
+        assertThat(lines).extracting(Receipt::getType).containsExactly(ReceiptType.JOINING_FEE, ReceiptType.SUBSCRIPTION);
+        assertThat(lines.get(0).getAmount()).isEqualByComparingTo("10");
+        assertThat(lines.get(1).getAmount()).isEqualByComparingTo("1");
+        assertThat(lines.get(1).getMonths()).isEqualTo(1);
+        assertThat(lines.get(0).getPaymentTotal()).isEqualByComparingTo("11");
+        assertThat(lines.get(0).getPayment()).isSameAs(lines.get(1).getPayment());
+        assertThat(member.isJoiningFeePaid()).isTrue();
+        assertThat(member.getSubsPaidUntil()).isNotNull();
+        service.reverse(lines.get(1).getId(), "Test reversal");
+        assertThat(lines).allMatch(Receipt::isReversed);
+        assertThat(member.isJoiningFeePaid()).isFalse();
+    }
+
+    @Test
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void movesOnlySplitDepositAndRejectsWrongOwnerAndFees() {
         AssetAccount a = account("45");

@@ -6,6 +6,13 @@ import zw.co.zimfete.afs.domain.ReceiptType;
 
 /** Everything needed to record one receipt; also the backing bean of the receipt form. */
 public class ReceiptRequest {
+    private BigDecimal joiningAllocation;
+    private BigDecimal subscriptionAllocation;
+    public BigDecimal getJoiningAllocation() { return joiningAllocation; }
+    public void setJoiningAllocation(BigDecimal value) { joiningAllocation = value; }
+    public BigDecimal getSubscriptionAllocation() { return subscriptionAllocation; }
+    public void setSubscriptionAllocation(BigDecimal value) { subscriptionAllocation = value; }
+    public boolean hasMembershipSplit() { return joiningAllocation != null || subscriptionAllocation != null; }
     private BigDecimal openingAllocation;
     private BigDecimal depositAllocation;
     public BigDecimal getOpeningAllocation() { return openingAllocation; }

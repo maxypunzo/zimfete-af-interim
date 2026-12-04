@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component;
 import zw.co.zimfete.afs.domain.Branch;
 import zw.co.zimfete.afs.repo.BranchRepository;
 
-/** Creates the seven branches on first start. Clerk names are filled in on the Branches page. */
+/** Creates the operating branches; existing configuration is preserved. */
 @Component
 public class DataSeeder implements ApplicationRunner {
     private final BranchRepository branches;
@@ -25,6 +25,7 @@ public class DataSeeder implements ApplicationRunner {
         seed("MDZ", "Mudzi", "Mudzi", false);
         seed("GMZ", "Goromonzi", "Goromonzi", false);
         seed("UMP", "UMP", "Uzumba-Maramba-Pfungwe", false);
+        seed("SEK", "Seke", "Seke", false);
     }
 
     private void seed(String code, String name, String district, boolean hq) {

@@ -154,7 +154,7 @@ class ExcelImportTest {
             row(s, 6, date, "4822", "SUBSCRIPTION", "Hebert", "Mutema", null, null, null, null, null, null,
                     null, null, null, null, null, null, 1, null, "Cash", "Clerk MDA", null);
             Sheet e = wb.getSheet("Expenditure");
-            row(e, 1, date, "V1", "Airtime & travel", "Airtime", "Econet", 1, "Clerk MDA");
+            row(e, 1, date, "V1", "Airtime & travel", "Airtime", "Econet", 1, "Clerk MDA", null, "OPERATING", "USD");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             wb.write(out);
             filled = out.toByteArray();
@@ -209,6 +209,8 @@ class ExcelImportTest {
             Row e = wb.getSheet("Expenditure").getRow(1);
             e.getCell(0).setCellValue(d);
             e.getCell(5).setCellValue(5);
+            e.createCell(8).setCellValue("OPERATING");
+            e.createCell(9).setCellValue("USD");
             Sheet sum = wb.getSheet("Summary");
             sum.getRow(2).getCell(1).removeFormula();
             sum.getRow(3).getCell(1).removeFormula();
@@ -224,7 +226,7 @@ class ExcelImportTest {
             assertThat(byLabel.get("Asset finance deposit")).isEqualTo(500);
             assertThat(byLabel.get("TOTAL RECEIVED")).isEqualTo(560);
             assertThat(byLabel.get("Total spent")).isEqualTo(5);
-            assertThat(byLabel.get("NET CASH (received − spent)")).isEqualTo(555);
+            assertThat(byLabel.get("Collections less recorded operating costs")).isEqualTo(555);
         }
     }
 
