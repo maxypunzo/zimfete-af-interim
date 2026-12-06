@@ -9,6 +9,17 @@ import java.time.LocalDateTime;
 @Entity
 @Table(indexes = @Index(columnList = "branch_id, receiptNo"))
 public class Receipt {
+    @ManyToOne private SavingsAccount savingsAccount;
+    private Boolean transferredToSavings;
+    public SavingsAccount getSavingsAccount() { return savingsAccount; }
+    public void setSavingsAccount(SavingsAccount value) { savingsAccount = value; }
+    public boolean isTransferredToSavings() { return Boolean.TRUE.equals(transferredToSavings); }
+    public void setTransferredToSavings(boolean value) { transferredToSavings = value; }
+    public String getDestinationLabel() {
+        if (isTransferredToSavings()) return "Transferred to savings";
+        if (savingsAccount!=null) return savingsAccount.getNumber();
+        return project!=null ? project.getLabel() : account!=null ? account.getNumberLabel() : "";
+    }
     @ManyToOne
     private ReceiptPayment payment;
 
@@ -102,9 +113,9 @@ public class Receipt {
                 : client != null ? client.getFullName() : description;
     }
 
-    public boolean isAllocationPending() { return type == ReceiptType.ASSET_DEPOSIT && project == null && !reversed; }
+    public boolean isAllocationPending() { return type == ReceiptType.ASSET_DEPOSIT && project == null && !reversed && !isTransferredToSavings(); }
     public boolean isAllocatableDeposit() {
-        return type == ReceiptType.ASSET_DEPOSIT && !reversed && account != null && !account.isClosed()
+        return type == ReceiptType.ASSET_DEPOSIT && !reversed && !isTransferredToSavings() && account != null && !account.isClosed()
                 && !SOURCE_OPENING_BALANCE.equals(source) && !SOURCE_OLD_CASHBOOK.equals(source);
     }
 

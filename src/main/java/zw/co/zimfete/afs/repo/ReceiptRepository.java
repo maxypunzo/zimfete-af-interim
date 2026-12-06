@@ -32,7 +32,7 @@ public interface ReceiptRepository extends JpaRepository<Receipt, Long> {
 
     List<Receipt> findByProjectIdOrderByReceiptDateAscIdAsc(Long projectId);
 
-    @Query("select coalesce(sum(r.amount), 0) from Receipt r where r.project.id = :projectId and r.type = :type and r.reversed = false")
+    @Query("select coalesce(sum(r.amount), 0) from Receipt r where r.project.id = :projectId and r.type = :type and r.reversed = false and (r.transferredToSavings is null or r.transferredToSavings = false)")
     BigDecimal sumForProject(@Param("projectId") Long projectId, @Param("type") ReceiptType type);
 
     @Query("select coalesce(sum(r.amount), 0) from Receipt r where r.account.id = :accountId and r.type = zw.co.zimfete.afs.domain.ReceiptType.ACCOUNT_OPENING and r.reversed = false")

@@ -55,6 +55,7 @@ public class DistrictReturnReportService {
             if (e.isReviewRequired()) add(pending, k, e.getAmount());
         }
         cash.disbursements().forEach(p -> add(lines, key(p.getBranch(), p.getProjectStartDate()), p.getDisbursedAmount()));
+        cash.savingsWithdrawals().forEach(e -> add(lines, key(e.getBranch(), e.getDate()), e.getAmount()));
         List<Row> rows = new ArrayList<>();
         LocalDate through = to.isAfter(LocalDate.now()) ? LocalDate.now() : to;
         for (LocalDate date = from; !date.isAfter(through); date = date.plusDays(1)) for (Branch branch : roster) {

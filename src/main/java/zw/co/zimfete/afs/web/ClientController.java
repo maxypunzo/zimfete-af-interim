@@ -51,12 +51,14 @@ public class ClientController {
     }
 
     @GetMapping("/new")
-    public String newForm(@RequestParam(required = false) Boolean member, Model model) {
+    public String newForm(@RequestParam(required = false) Boolean member, @RequestParam(required = false) Boolean savings, Model model) {
         RegistrationRequest form = new RegistrationRequest();
         form.setCapturedBy(props.officerName());
         form.setJoinSacco(Boolean.TRUE.equals(member));
         if (Boolean.TRUE.equals(member)) form.setCategory(null); // the clerk must pick the veteran category
-        form.setOpenAccount(!Boolean.TRUE.equals(member));
+        form.setOpenAccount(!Boolean.TRUE.equals(member) && !Boolean.TRUE.equals(savings));
+        form.setOpenSavings(Boolean.TRUE.equals(savings));
+        if (Boolean.TRUE.equals(savings)) form.setCategory(null);
         branches.findFirstByHeadOfficeTrue().ifPresent(b -> form.setBranchId(b.getId()));
         model.addAttribute("form", form);
         return "clients/new";

@@ -3,6 +3,9 @@ package zw.co.zimfete.afs.service;
 import zw.co.zimfete.afs.domain.AssetType;
 
 public class DepositAllocationRequest {
+    private boolean surveyNotDone;
+    public boolean isSurveyNotDone() { return surveyNotDone; }
+    public void setSurveyNotDone(boolean value) { surveyNotDone = value; }
     private Long projectId;
     private boolean createProject;
     private AssetType assetType;

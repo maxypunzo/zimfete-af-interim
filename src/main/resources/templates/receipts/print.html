@@ -1,6 +1,7 @@
 <html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Receipt ' + ${r.receiptNo}, 'receipts', ~{::section})}">
 <section>
   <div class="actions">
+    <a class="btn alt" th:if="${r.type.name() == 'OTHER_INCOME' and r.client != null and !r.reversed}" th:href="@{/receipts/{id}/survey-transfer(id=${r.id})}">Unused water survey → project deposit</a>
     <button type="button" onclick="window.print()">Print receipt</button>
     <a class="btn orange" th:href="@{/receipts/new}">Next receipt</a>
     <a class="btn alt" th:if="${r.client != null}" th:href="@{/clients/{id}(id=${r.client.id})}">Client</a>
@@ -10,6 +11,8 @@
        th:text="${r.allocationPending} ? 'Allocate deposit' : 'Move deposit to another project'"></a>
   </div>
   <div class="receipt-slip">
+    <p th:if="${r.transferredToSavings}" class="card">This deposit allocation was transferred to savings. It no longer counts toward the project balance. The original receipt remains as the record of cash received.</p>
+    <p th:if="${r.savingsAccount != null}"><a th:href="@{/savings/{id}(id=${r.savingsAccount.id})}" th:text="${r.savingsAccount.number}"></a></p>
     <div class="head">
       <img th:src="@{/logo.png}" alt="" style="height:44px">
       <div><strong>ZimFete Savings &amp; Credit Co-operative Society</strong></div>
@@ -47,6 +50,7 @@
     <p>Signature: ______________________</p>
   </div>
   <div th:if="${r.source == 'RECONCILED'}" class="card"><strong>Matched historical receipt</strong><p th:text="${r.description}"></p></div>
+  <p th:if="${r.source != 'RECONCILED' and r.description != null}" th:text="${r.description}"></p>
   <div class="card" th:if="${!#lists.isEmpty(allocationHistory)}">
     <h2>Deposit allocation history</h2>
     <table><thead><tr><th>When</th><th>From</th><th>To</th><th>Amount</th><th>Reason</th><th>Changed by</th></tr></thead>

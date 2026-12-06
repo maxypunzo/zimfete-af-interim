@@ -41,6 +41,8 @@ public class ReceiptService {
 
     @Transactional
     public Receipt record(ReceiptRequest req) {
+        if (req.getType() == ReceiptType.SAVINGS_DEPOSIT)
+            throw new BusinessException("Record savings deposits from the Savings account page.");
         if (req.hasMembershipSplit()) return recordMembershipSplit(req);
         if (req.getOpeningAllocation() != null || req.getDepositAllocation() != null) return recordSplit(req);
         return recordAllocation(req, null);
@@ -271,11 +273,17 @@ public class ReceiptService {
     @Transactional
     public Receipt reverse(Long receiptId, String reason) {
         Receipt r = receipts.findById(receiptId).orElseThrow(() -> new BusinessException("Receipt not found."));
+        if (r.getAllocations().stream().anyMatch(line -> line.isTransferredToSavings() || line.getSavingsAccount() != null))
+            throw new BusinessException("This receipt is linked to savings. Review the savings ledger before correcting it; it cannot be reversed here.");
         if (r.getAccount() != null) {
             accounts.findForPayment(r.getAccount().getId()).orElseThrow();
             receipts.flush();
             entityManager.refresh(r);
         }
+        ReceiptLocks.lock(r,entityManager);
+        if (r.getAccount()!=null) accounts.findForPayment(r.getAccount().getId()).orElseThrow();
+        if (r.getAllocations().stream().anyMatch(line -> line.isTransferredToSavings() || line.getSavingsAccount()!=null))
+            throw new BusinessException("This receipt is linked to savings and cannot be reversed here.");
         if (r.isReversed()) return r;
         for (Receipt line : r.getAllocations()) {
             line.setReversed(true);

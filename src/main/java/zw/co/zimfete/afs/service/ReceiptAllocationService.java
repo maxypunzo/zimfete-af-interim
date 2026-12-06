@@ -41,7 +41,7 @@ public class ReceiptAllocationService {
         if (!receipt.isAllocatableDeposit()) throw new BusinessException("Only a non-reversed deposit with a verified, open account can be allocated. Opening fees and repayments cannot be moved this way.");
         var account = accounts.findForPayment(receipt.getAccount().getId()).orElseThrow();
         receipts.flush();
-        entityManager.refresh(receipt);
+        ReceiptLocks.lock(receipt,entityManager);
         entityManager.refresh(account);
         if (!receipt.isAllocatableDeposit() || account.isClosed()) throw new BusinessException("This deposit is no longer available for allocation.");
         String reason = request.getReason() == null ? "" : request.getReason().trim();
@@ -49,6 +49,8 @@ public class ReceiptAllocationService {
         Project from = receipt.getProject();
         if (from != null) {
             entityManager.refresh(from);
+            if (from.getAssetType()==AssetType.WATER_SURVEY && (!request.isSurveyNotDone() || receipt.getPaymentTotal().compareTo(receipt.getAmount())!=0))
+                throw new BusinessException("Only the full water survey receipt can be moved, and you must confirm the survey has not been carried out.");
             if (!(saving(from) || from.getStatus() == ProjectStatus.CANCELLED && !from.isLoanStarted() && from.getProjectStartDate() == null))
                 throw new BusinessException("Review the source project's history or approval first. Deposits already used for an approved or disbursed loan cannot be moved here.");
         }

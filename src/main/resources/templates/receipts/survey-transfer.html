@@ -1,0 +1,11 @@
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Unused water survey payment', 'receipts', ~{::section})}"><section>
+  <h1>Move an unused water survey payment to a project deposit</h1>
+  <p>Receipt <strong th:text="${r.receiptNo}"></strong> · <span th:text="${r.payerName}"></span> · $<span th:text="${r.amount}"></span></p>
+  <p>This is for a payment recorded as Other income for a water survey that has not been carried out. The full receipt amount is reclassified as a project deposit; its physical number and cash date stay the same. Historical fee income will reduce accordingly. This does not collect new money.</p>
+  <p>If this payment is already a Water survey project deposit, use Move deposit to another project on its receipt instead.</p>
+  <form method="post" th:action="@{/receipts/{id}/survey-transfer(id=${r.id})}" class="card">
+    <label>Destination project for this client</label><select name="projectId" required><option value="">Choose project</option><option th:each="p : ${projects}" th:value="${p.id}" th:text="${p.label} + ' · ' + ${p.status.label}"></option></select>
+    <label><input type="checkbox" name="notDone" value="true" required> I confirm this was a water survey payment and the survey has not been carried out</label>
+    <label>Client instruction / reason</label><textarea name="reason" required maxlength="1000"></textarea><button>Move full receipt to deposit</button>
+  </form>
+</section></html>

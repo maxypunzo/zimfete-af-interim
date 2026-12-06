@@ -145,7 +145,7 @@ public class ReceiptController {
     private String show(ReceiptRequest form, String error, Model model) {
         model.addAttribute("form", form);
         model.addAttribute("error", error);
-        model.addAttribute("types", Arrays.asList(ReceiptType.values()));
+        model.addAttribute("types", Arrays.stream(ReceiptType.values()).filter(t -> t!=ReceiptType.SAVINGS_DEPOSIT).toList());
         if (form.getClientId() == null && form.getAccountId() != null) {
             accounts.findById(form.getAccountId()).ifPresent(a -> form.setClientId(a.getClient().getId()));
         }

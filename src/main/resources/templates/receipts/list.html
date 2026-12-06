@@ -21,7 +21,7 @@
       <td th:text="${r.branch.name}"></td>
       <td th:text="${r.type.label}"></td>
       <td th:text="${r.payerName}"></td>
-      <td><span th:text="${r.project != null ? r.project.label : (r.account != null ? r.account.numberLabel : '')}"></span>
+      <td><span th:text="${r.destinationLabel}"></span>
         <span class="badge s-THRESHOLD_MET" th:if="${r.allocationPending}">Allocation pending</span>
         <a class="btn sm alt" th:if="${r.allocatableDeposit}" th:href="@{/receipts/{id}/allocate(id=${r.id})}" th:text="${r.allocationPending} ? 'Allocate' : 'Move deposit'"></a>
       </td>

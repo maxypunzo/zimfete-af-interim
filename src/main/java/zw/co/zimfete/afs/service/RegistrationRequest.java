@@ -8,6 +8,15 @@ import zw.co.zimfete.afs.domain.MemberCategory;
  * joining the SACCO (veteran community), opening an asset finance account, and the first project.
  */
 public class RegistrationRequest {
+    private boolean openSavings;
+    private java.math.BigDecimal savingsDeposit;
+    private String savingsReceiptNo;
+    public boolean isOpenSavings() { return openSavings; }
+    public void setOpenSavings(boolean value) { openSavings = value; }
+    public java.math.BigDecimal getSavingsDeposit() { return savingsDeposit; }
+    public void setSavingsDeposit(java.math.BigDecimal value) { savingsDeposit = value; }
+    public String getSavingsReceiptNo() { return savingsReceiptNo; }
+    public void setSavingsReceiptNo(String value) { savingsReceiptNo = value; }
     private Long branchId;
     private String firstName;
     private String surname;

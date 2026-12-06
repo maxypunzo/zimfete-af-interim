@@ -21,6 +21,7 @@
         <div><label>New project description (optional)</label><input th:field="*{assetDescription}"></div>
       </div>
     </fieldset>
+    <label><input type="checkbox" th:field="*{surveyNotDone}"> For a water survey payment: I confirm the survey has not been carried out</label>
     <div><label>Reason / client instruction</label><textarea th:field="*{reason}" required maxlength="1000" rows="3"></textarea></div>
     <div class="actions"><button type="submit" class="orange">Save allocation</button><a class="btn alt" th:href="@{/receipts/{id}(id=${r.id})}">Cancel</a></div>
   </form>

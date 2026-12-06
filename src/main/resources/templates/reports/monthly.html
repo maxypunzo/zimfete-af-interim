@@ -24,7 +24,8 @@
       <tr><th>Expenditure</th><th></th></tr>
       <tr th:each="e : ${m.totals.expensesByCategory}"><td th:text="${e.key}"></td><td class="r" th:text="${#numbers.formatDecimal(e.value, 1, 'COMMA', 2, 'POINT')}"></td></tr>
       <tr class="total"><td>Total expenditure</td><td class="r" th:text="${#numbers.formatDecimal(m.totals.expensesTotal, 1, 'COMMA', 2, 'POINT')}"></td></tr>
-      <tr class="total"><td>SURPLUS / (DEFICIT)</td><td class="r" th:classappend="${m.surplus.signum() < 0} ? 'red'" th:text="${#numbers.formatDecimal(m.surplus, 1, 'COMMA', 2, 'POINT')}"></td></tr>
+      <tr><td>Savings interest credited (accrued cost)</td><td class="r" th:text="${m.totals.savingsInterestAccrued}"></td></tr>
+      <tr class="total"><td>SURPLUS / (DEFICIT), including savings interest cost</td><td class="r" th:classappend="${m.surplus.signum() < 0} ? 'red'" th:text="${#numbers.formatDecimal(m.surplus, 1, 'COMMA', 2, 'POINT')}"></td></tr>
       </tbody>
     </table></div>
     <div class="table-wrap"><table>
@@ -62,9 +63,10 @@
     </table></div>
   </th:block>
 
+  <p>Savings deposits received: $<span th:text="${m.totals.savingsDeposits}"></span> · Savings withdrawals paid: $<span th:text="${m.totals.savingsWithdrawalsTotal}"></span>. Withdrawals are client funds, separate from operating expenditure. Interest credits and transfers do not add cash collections.</p>
   <h2>Daily cashflow</h2>
   <div class="table-wrap"><table>
-    <thead><tr><th>Date</th><th class="r" th:each="t : ${types}" th:text="${t.label}"></th><th class="r">Total inflow</th><th class="r">Expenditure</th><th class="r">Loans disbursed</th><th class="r">Net</th></tr></thead>
+    <thead><tr><th>Date</th><th class="r" th:each="t : ${types}" th:text="${t.label}"></th><th class="r">Total inflow</th><th class="r">Expenditure</th><th class="r">Loans disbursed</th><th>Savings withdrawals</th><th class="r">Net</th></tr></thead>
     <tbody>
     <tr th:each="d : ${m.days}">
       <td><a th:href="@{/reports/daily(from=${d.date}, branchId=${branchId}, all=${branchId == null})}" th:text="${#temporals.format(d.date, 'EEE dd/MM')}"></a></td>
@@ -72,6 +74,7 @@
       <td class="r" th:text="${#numbers.formatDecimal(d.receipts, 1, 'COMMA', 2, 'POINT')}"></td>
       <td class="r" th:text="${#numbers.formatDecimal(d.expenses, 1, 'COMMA', 2, 'POINT')}"></td>
       <td class="r" th:text="${#numbers.formatDecimal(d.disbursements, 1, 'COMMA', 2, 'POINT')}"></td>
+      <td class="r" th:text="${d.savingsWithdrawals}"></td>
       <td class="r" th:text="${#numbers.formatDecimal(d.net, 1, 'COMMA', 2, 'POINT')}"></td>
     </tr>
     <tr class="total"><td>Total</td>
@@ -79,6 +82,7 @@
       <td class="r" th:text="${#numbers.formatDecimal(m.totals.receiptsTotal, 1, 'COMMA', 2, 'POINT')}"></td>
       <td class="r" th:text="${#numbers.formatDecimal(m.totals.expensesTotal, 1, 'COMMA', 2, 'POINT')}"></td>
       <td class="r" th:text="${#numbers.formatDecimal(m.totals.disbursementsTotal, 1, 'COMMA', 2, 'POINT')}"></td>
+      <td class="r" th:text="${m.totals.savingsWithdrawalsTotal}"></td>
       <td class="r" th:text="${#numbers.formatDecimal(m.totals.net, 1, 'COMMA', 2, 'POINT')}"></td></tr>
     </tbody>
   </table></div>

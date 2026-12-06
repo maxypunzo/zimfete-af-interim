@@ -13,7 +13,8 @@ public enum ReceiptType {
     ACCOUNT_OPENING("Account opening fee", true, new BigDecimal("50.00")),
     ASSET_DEPOSIT("Asset finance deposit", false, null),
     LOAN_REPAYMENT("Loan repayment", false, null),
-    OTHER_INCOME("Other income", true, null);
+    OTHER_INCOME("Other income", true, null),
+    SAVINGS_DEPOSIT("Savings deposit", false, null);
 
     private final String label;
     private final boolean income;

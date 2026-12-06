@@ -15,9 +15,10 @@ import zw.co.zimfete.afs.repo.*;
 @Transactional(readOnly = true)
 public class ActivityReportService {
     public enum Activity {
-        LOAN_REPAYMENT("Loan repayments"), ACCOUNTS_OPENED("Accounts opened"),
+        LOAN_REPAYMENT("Loan repayments"), ACCOUNTS_OPENED("Asset finance accounts opened"), SAVINGS_OPENED("Savings accounts opened"),
         ASSET_DEPOSIT("Asset finance deposits"), ACCOUNT_OPENING("Account opening fee payments"),
-        JOINING_FEE("Joining fees"), SUBSCRIPTION("Subscriptions"), OTHER_INCOME("Other income");
+        JOINING_FEE("Joining fees"), SUBSCRIPTION("Subscriptions"), OTHER_INCOME("Other income"),
+        SAVINGS_DEPOSIT("Savings deposits"), SAVINGS_WITHDRAWAL("Savings withdrawals");
         private final String label;
         Activity(String label) { this.label = label; }
         public String getLabel() { return label; }
@@ -26,28 +27,43 @@ public class ActivityReportService {
                       String project, String method, BigDecimal amount, String status) {}
     public record Report(Activity activity, LocalDate from, LocalDate to, String branch,
                          List<Row> rows, BigDecimal total) {
-        public boolean isAccounts() { return activity == Activity.ACCOUNTS_OPENED; }
+        public boolean isAccounts() { return activity == Activity.ACCOUNTS_OPENED || activity == Activity.SAVINGS_OPENED; }
     }
     private final ReceiptRepository receipts;
     private final AssetAccountRepository accounts;
     private final BranchRepository branches;
-    public ActivityReportService(ReceiptRepository receipts, AssetAccountRepository accounts, BranchRepository branches) {
+    private final SavingsEntryRepository savings;
+    private final SavingsAccountRepository savingsAccounts;
+    public ActivityReportService(ReceiptRepository receipts, AssetAccountRepository accounts, BranchRepository branches, SavingsEntryRepository savings, SavingsAccountRepository savingsAccounts) {
         this.receipts = receipts; this.accounts = accounts; this.branches = branches;
+        this.savings = savings;
+        this.savingsAccounts = savingsAccounts;
     }
     public Report report(Activity activity, LocalDate from, LocalDate to, Long branchId) {
         if (from.isAfter(to)) throw new IllegalArgumentException("From date must be on or before To date.");
         String branch = branchId == null ? "All branches" : branches.findById(branchId)
                 .orElseThrow(() -> new IllegalArgumentException("Choose an existing branch.")).getLabel();
         List<Row> rows;
-        if (activity == Activity.ACCOUNTS_OPENED) {
+        if (activity == Activity.SAVINGS_OPENED) {
+            rows = savingsAccounts.findAll().stream().filter(a -> !a.getOpenedDate().isBefore(from) && !a.getOpenedDate().isAfter(to))
+                    .filter(a -> branchId==null || a.getBranch().getId().equals(branchId))
+                    .sorted(Comparator.comparing(SavingsAccount::getOpenedDate).reversed())
+                    .map(a -> new Row(a.getOpenedDate(),a.getBranch().getLabel(),a.getClient().getFullName(),
+                        a.getNumber(),"","","",null,a.isClosed() ? "Closed" : "Open")).toList();
+        } else if (activity == Activity.ACCOUNTS_OPENED) {
             rows = accounts.findOpened(from, to, branchId).stream()
                     .map(a -> new Row(a.getOpenedDate(), a.getBranch().getLabel(), a.getClient().getFullName(),
                             a.getNumberLabel(), "", "", "", null, a.getStatusLabel())).toList();
+        } else if (activity == Activity.SAVINGS_WITHDRAWAL) {
+            rows = savings.findByDateBetweenOrderByDateAscIdAsc(from,to).stream()
+                    .filter(e -> !e.isReversed() && e.getKind()==SavingsEntry.Kind.WITHDRAWAL && (branchId==null || e.getBranch().getId().equals(branchId)))
+                    .map(e -> new Row(e.getDate(),e.getBranch().getLabel(),e.getAccount().getClient().getFullName(),
+                        e.getAccount().getNumber(),e.getReference(),"Savings","Paid",e.getAmount(),"")).toList();
         } else {
             rows = receipts.find(from, to, branchId, ReceiptType.valueOf(activity.name())).stream()
                     .filter(r -> !r.isReversed() && r.isCash())
                     .map(r -> new Row(r.getReceiptDate(), r.getBranch().getLabel(), r.getPayerName(),
-                            r.getAccount() == null ? "" : r.getAccount().getNumberLabel(), r.getReceiptNo(),
+                            r.getSavingsAccount()!=null ? r.getSavingsAccount().getNumber() : r.getAccount() == null ? "" : r.getAccount().getNumberLabel(), r.getReceiptNo(),
                             r.getProject() == null ? "" : r.getProject().getAssetLabel(), r.getPaymentMethod(),
                             r.getAmount(), "")).toList();
         }

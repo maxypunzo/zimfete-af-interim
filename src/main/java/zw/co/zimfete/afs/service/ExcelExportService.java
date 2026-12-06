@@ -132,7 +132,7 @@ public class ExcelExportService {
 
             List<Receipt> all = receipts.find(LocalDate.of(2000, 1, 1), today.plusYears(1), null, null);
             s = wb.createSheet("Deposits");
-            header(s, st, "Date", "Receipt No", "Branch", "Client", "Ward", "Account No", "Asset", "Quotation", "Amount", "Captured By");
+            header(s, st, "Date", "Receipt No", "Branch", "Client", "Ward", "Account No", "Asset", "Quotation", "Amount", "Captured By", "Current allocation");
             r = 1;
             for (Receipt x : all) {
                 if (x.isReversed() || x.getType() != ReceiptType.ASSET_DEPOSIT) continue;
@@ -141,9 +141,9 @@ public class ExcelExportService {
                         x.getClient() == null ? null : x.getClient().getWard(),
                         x.getAccount() == null ? null : x.getAccount().getAccountNo(),
                         p == null ? "Allocation pending" : p.getAssetLabel(), p == null ? null : p.getQuotationCost(),
-                        x.getAmount(), x.getCapturedBy());
+                        x.getAmount(), x.getCapturedBy(), x.isTransferredToSavings() ? "Transferred to savings — excluded from project balance" : "Asset finance");
             }
-            autosize(s, 10);
+            autosize(s, 11);
 
             s = wb.createSheet("All receipts");
             header(s, st, "Date", "Receipt No", "Branch", "Type", "Income?", "Client", "Account No", "Project", "Amount", "Months",
@@ -153,7 +153,7 @@ public class ExcelExportService {
                 row(s, st, r++, x.getReceiptDate(), x.getReceiptNo(), x.getBranch().getName(), x.getType().getLabel(),
                         x.getType().isIncome() ? "Income" : "Client funds",
                         x.getClient() == null ? null : x.getClient().getFullName(),
-                        x.getAccount() == null ? null : x.getAccount().getAccountNo(),
+                        x.getSavingsAccount()!=null ? x.getSavingsAccount().getNumber() : x.getAccount() == null ? null : x.getAccount().getAccountNo(),
                         x.getProject() == null ? null : x.getProject().getAssetLabel(), x.getAmount(), x.getMonths(),
                         x.getPaymentMethod(), x.getReference(), x.getCapturedBy(), x.getSource(), x.isReversed() ? "Yes" : "",
                         x.getPayment() == null ? null : x.getPayment().getId(), x.getId(), x.getPayerName(), x.getDescription());
@@ -198,12 +198,15 @@ public class ExcelExportService {
             row(s, st, r++, "EXPENDITURE");
             for (var e : t.expensesByCategory().entrySet()) row(s, st, r++, e.getKey(), e.getValue());
             row(s, st, r++, "Total expenditure", t.expensesTotal());
+            row(s, st, r++, "Savings interest credited (accrued cost, not new cash)", t.savingsInterestAccrued());
             r++;
             row(s, st, r++, "SURPLUS / (DEFICIT)", m.getSurplus());
             r++;
             row(s, st, r++, "CLIENT FUNDS (not income)");
             row(s, st, r++, "Asset finance deposits received", t.getDeposits());
             row(s, st, r++, "Loan repayments received", t.getRepayments());
+            row(s, st, r++, "Savings deposits received", t.getSavingsDeposits());
+            row(s, st, r++, "Savings withdrawals paid (client funds, not operating costs)", t.getSavingsWithdrawalsTotal());
             row(s, st, r++, "Funds disbursed to projects (loans)", t.disbursementsTotal());
             r++;
             row(s, st, r++, "Collections less recorded outflows (not closing cash)", t.net());
@@ -217,23 +220,25 @@ public class ExcelExportService {
 
             s = wb.createSheet("Daily income");
             ReceiptType[] types = ReceiptType.values();
-            Object[] head = new Object[types.length + 5];
+            Object[] head = new Object[types.length + 6];
             head[0] = "Date";
             for (int i = 0; i < types.length; i++) head[i + 1] = types[i].getLabel();
             head[types.length + 1] = "Total inflow";
             head[types.length + 2] = "Expenditure";
             head[types.length + 3] = "Loans disbursed";
-            head[types.length + 4] = "Net";
+            head[types.length + 4] = "Savings withdrawals";
+            head[types.length + 5] = "Net";
             header(s, st, java.util.Arrays.stream(head).map(Object::toString).toArray(String[]::new));
             r = 1;
             for (ReportService.DayRow d : m.days()) {
-                Object[] v = new Object[types.length + 5];
+                Object[] v = new Object[types.length + 6];
                 v[0] = d.date();
                 for (int i = 0; i < types.length; i++) v[i + 1] = d.byType().get(types[i]);
                 v[types.length + 1] = d.receipts();
                 v[types.length + 2] = d.expenses();
                 v[types.length + 3] = d.disbursements();
-                v[types.length + 4] = d.net();
+                v[types.length + 4] = d.savingsWithdrawals();
+                v[types.length + 5] = d.net();
                 row(s, st, r++, v);
             }
             autosize(s, head.length);
@@ -241,13 +246,13 @@ public class ExcelExportService {
             if (!m.branchRows().isEmpty()) {
                 s = wb.createSheet("By district");
                 header(s, st, "District", "New members", "Accounts opened", "Income", "Deposits", "Repayments", "Expenditure",
-                        "Loans disbursed", "Net cash");
+                        "Loans disbursed", "Savings deposits", "Savings withdrawals", "Net cash");
                 r = 1;
                 for (ReportService.BranchRow b : m.branchRows()) {
                     row(s, st, r++, b.branch().getLabel(), b.newMembers(), b.accountsOpened(), b.income(), b.deposits(),
-                            b.repayments(), b.expenses(), b.disbursements(), b.net());
+                            b.repayments(), b.expenses(), b.disbursements(), b.savingsDeposits(), b.savingsWithdrawals(), b.net());
                 }
-                autosize(s, 9);
+                autosize(s, 11);
             }
             coverageSheet(wb, st, returnReports.coverage(month.atDay(1), month.atEndOfMonth(), branchId));
             s = wb.createSheet("Payment detail");
@@ -256,6 +261,10 @@ public class ExcelExportService {
             for (Expense e : expenses.find(month.atDay(1), month.atEndOfMonth(), branchId))
                 row(s, st, r++, e.getExpenseDate(), e.getReportDate(), e.getBranch().getName(), e.getVoucherNo(), e.getPayee(), e.getDescription(), e.getCategory(), e.getAmount(),
                         e.isReviewRequired() ? "Needs review — excluded" : e.isProjectDisbursement() ? "Project disbursement" : "Operating", e.getReviewNotes());
+            for (var e : t.savingsWithdrawals())
+                row(s, st, r++, e.getDate(), e.getDate(), e.getBranch().getName(), e.getReference(),
+                    e.getAccount().getClient().getFullName(), e.getReason(), "Savings withdrawal", e.getAmount(),
+                    "Client funds — not operating expenditure", "Paid by " + e.getActor());
             autosize(s, 10);
             return bytes(wb);
         }

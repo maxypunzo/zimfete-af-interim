@@ -1,0 +1,16 @@
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Savings', 'savings', ~{::section})}">
+<section>
+  <h1>Savings accounts</h1>
+  <p>Free opening. 10% per completed 30-day deposit cycle. Retained interest compounds. Withdrawals require approved notice of 7–14 days.</p>
+  <a class="btn orange" th:href="@{/clients/new(savings=true)}">New client and savings account</a>
+  <a class="btn alt" th:href="@{/clients}">Find an existing client</a>
+  <form th:if="${client != null}" method="post" th:action="@{/savings/open}" class="card">
+    <h2 th:text="${client.fullName}"></h2><input type="hidden" name="clientId" th:value="${client.id}">
+    <button>Open savings account — free</button>
+  </form>
+  <form method="get" class="inline card"><div><label>Branch</label><select th:replace="~{fragments :: branchFilter(${branchId}, 'All branches')}"></select></div><button>Filter</button></form>
+  <table><thead><tr><th>Account</th><th>Client</th><th>Branch</th><th>Opened</th><th>Balance today ($)</th><th>Status</th></tr></thead>
+    <tbody><tr th:each="a : ${accounts}"><td><a th:href="@{/savings/{id}(id=${a.id})}" th:text="${a.number}"></a></td>
+      <td th:text="${a.client.fullName}"></td><td th:text="${a.branch.label}"></td><td th:text="${a.openedDate}"></td>
+      <td th:text="${#numbers.formatDecimal(balances.get(a.id),1,'COMMA',2,'POINT')}"></td><td th:text="${a.closed ? 'Closed' : 'Open'}"></td></tr></tbody></table>
+</section></html>

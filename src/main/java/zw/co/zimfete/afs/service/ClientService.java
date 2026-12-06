@@ -20,19 +20,25 @@ public class ClientService {
     private final ReceiptService receiptService;
     private final AccountService accountService;
     private final StatusService status;
+    private final SavingsService savings;
 
     public ClientService(ClientRepository clients, BranchRepository branches, NumberService numbers,
-                         ReceiptService receiptService, AccountService accountService, StatusService status) {
+                         ReceiptService receiptService, AccountService accountService, StatusService status, SavingsService savings) {
         this.clients = clients;
         this.branches = branches;
         this.numbers = numbers;
         this.receiptService = receiptService;
         this.accountService = accountService;
         this.status = status;
+        this.savings = savings;
     }
 
     @Transactional
     public Client register(RegistrationRequest req, String source) {
+        if (!req.isOpenSavings() && (orPayment(req.getSavingsDeposit()) || !isBlank(req.getSavingsReceiptNo())))
+            throw new BusinessException("Select Open savings account or clear its deposit fields.");
+        if (req.getSavingsDeposit()!=null && req.getSavingsDeposit().signum()<0)
+            throw new BusinessException("Savings deposit cannot be negative.");
         if (!req.isJoinSacco() && (!isBlank(req.getMembership().getJoiningReceiptNo())
                 || !isBlank(req.getMembership().getSubsReceiptNo()) || req.getMembership().getSplitReceiptTotal() != null))
             throw new BusinessException("Select SACCO enrolment to record membership payments, or clear the membership receipt fields.");
@@ -85,6 +91,13 @@ public class ClientService {
             p.setPaymentMethod(req.getPaymentMethod());
             if (isBlank(p.getCapturedBy())) p.setCapturedBy(acc.getOpenedBy());
             accountService.open(c.getId(), acc, p.isEmpty() ? null : p, source);
+        }
+        if (req.isOpenSavings()) {
+            var saving = savings.open(c.getId(), registered);
+            if (orPayment(req.getSavingsDeposit()))
+                savings.deposit(saving.getId(), req.getSavingsDeposit(), req.getSavingsReceiptNo(), registered, req.getPaymentMethod(), req.getCapturedBy());
+            else if (!isBlank(req.getSavingsReceiptNo()))
+                throw new BusinessException("Enter the savings deposit amount or clear its receipt number.");
         }
         return c;
     }

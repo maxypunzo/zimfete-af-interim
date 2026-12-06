@@ -1,0 +1,60 @@
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page('Savings statement', 'savings', ~{::section})}">
+<section>
+  <h1 th:text="${a.number} + ' · ' + ${a.client.fullName}"></h1>
+  <p><a th:href="@{/clients/{id}(id=${a.client.id})}">Client profile</a> · <span th:text="${a.branch.label}"></span> · Opened <span th:text="${a.openedDate}"></span> · <span th:text="${a.closed ? 'Closed' : 'Open'}"></span></p>
+  <form method="get" class="inline card"><div><label>Statement as at</label><input type="date" name="asOf" th:value="${asOf}" th:max="${today}"></div><button>Show statement</button><button type="button" onclick="window.print()">Print / save PDF</button></form>
+  <h2>Balance $<span th:text="${#numbers.formatDecimal(b.total,1,'COMMA',2,'POINT')}"></span></h2>
+  <p><a class="btn" th:href="@{/savings/{id}/statement.xlsx(id=${a.id},asOf=${asOf})}">Download statement Excel</a></p>
+  <p>Remaining deposited principal: $<span th:text="${b.principal}"></span> · Retained interest: $<span th:text="${b.interest}"></span> · Total interest earned: $<span th:text="${b.earned}"></span></p>
+  <p>Each deposit starts its own 30-day cycle. Interest is credited after a full cycle, rounded to cents, and earns interest in following cycles.
+    Withdrawals use retained interest first, then the oldest principal. There is no interest for an incomplete cycle.
+    Transfers start earning from the transfer date. Interest credits and transfers are not new cash collections.</p>
+  <table><thead><tr><th>Date</th><th>Transaction</th><th>Credit ($)</th><th>Withdrawal ($)</th><th>Balance ($)</th></tr></thead>
+    <tbody><tr th:each="line : ${b.lines}"><td th:text="${line.date}"></td><td th:text="${line.description}"></td><td th:text="${line.credit}"></td><td th:text="${line.debit}"></td><td th:text="${line.balance}"></td></tr></tbody></table>
+  <th:block th:unless="${a.closed}">
+    <h2>Deposit money</h2>
+    <form method="post" th:action="@{/savings/{id}/deposit(id=${a.id})}" class="inline card">
+      <div><label>Amount ($)</label><input name="amount" type="number" min="0.01" step="0.01" required></div>
+      <div><label>Physical receipt number</label><input name="receiptNo" maxlength="255" required></div>
+      <div><label>Date</label><input name="date" type="date" th:value="${today}" th:max="${today}" required></div>
+      <div><label>Payment method</label><select name="method"><option th:each="m : ${paymentMethods}" th:text="${m}"></option></select></div><button>Save savings deposit</button>
+    </form>
+    <h2>Move asset finance deposit into savings</h2>
+    <p>The full deposit allocation moves; an opening fee on a split receipt stays on asset finance. The original cash receipt remains in the cash report. Approved or started projects cannot be moved.</p>
+    <form method="post" th:action="@{/savings/{id}/transfer(id=${a.id})}" class="card">
+      <label>Original deposit</label><select name="receiptId" required><option value="">Choose receipt</option>
+        <option th:each="r : ${deposits}" th:value="${r.id}" th:text="${r.receiptNo} + ' · $' + ${r.amount} + ' · ' + ${r.project != null ? r.project.assetLabel : 'Unallocated'}"></option></select>
+      <label>Client instruction / reason</label><input name="reason" required maxlength="1000">
+      <label><input type="checkbox" name="surveyNotDone" value="true"> For a water survey: I confirm it has not been carried out</label>
+      <button>Transfer to savings</button>
+    </form>
+    <h2>Withdrawal notice</h2>
+    <p>Decision-makers select 7–14 calendar days based on liquidity and other factors. Interest continues until payment.
+      Interest-only notices pay the specified amount. Whole-balance notices pay the full balance on the payment day, including newly earned interest.</p>
+    <form method="post" th:action="@{/savings/{id}/notice(id=${a.id})}" class="card">
+      <div class="form-grid"><div><label>Withdrawal</label><select name="mode"><option value="INTEREST">Interest only</option><option value="AMOUNT">Specified amount (interest first)</option><option value="ALL">Whole balance including interest</option></select></div>
+        <div><label>Amount ($, leave blank for whole balance)</label><input name="amount" type="number" min="0.01" step="0.01"></div>
+        <div><label>Approved notice days</label><input name="days" type="number" min="7" max="14" value="7" required></div>
+        <div><label>Decision / client instruction</label><input name="reason" required maxlength="1000"></div></div><button>Record approved notice</button>
+    </form>
+  </th:block>
+  <h2>Withdrawal notices</h2>
+  <table><thead><tr><th>Notice</th><th>Due</th><th>Type</th><th>Requested ($)</th><th>Decision / approver</th><th>Status / payment</th></tr></thead><tbody>
+    <tr th:each="n : ${notices}"><td th:text="${n.noticeDate}"></td><td th:text="${n.dueDate}"></td><td th:text="${n.mode}"></td><td th:text="${n.requestedAmount}"></td>
+      <td><span th:text="${n.reason}"></span> · <span th:text="${n.approvedBy}"></span></td><td>
+        <span th:if="${n.payment != null}" th:text="'Paid $' + ${n.payment.amount} + ' · ' + ${n.payment.reference}"></span>
+        <span th:if="${n.cancelled}" th:text="'Cancelled · ' + ${n.cancelledBy}"></span>
+        <th:block th:if="${n.pending}"><form method="post" th:action="@{/savings/{id}/notices/{nid}/pay(id=${a.id},nid=${n.id})}">
+          <input name="reference" placeholder="Payment voucher / bank reference" maxlength="255" required><button th:disabled="${today.isBefore(n.dueDate)}">Confirm money paid</button></form>
+          <form method="post" th:action="@{/savings/{id}/notices/{nid}/cancel(id=${a.id},nid=${n.id})}"><button class="alt">Cancel notice</button></form></th:block>
+      </td></tr></tbody></table>
+  <h2>Movement audit</h2>
+  <table><thead><tr><th>Recorded</th><th>Kind</th><th>Amount ($)</th><th>Receipt / reference</th><th>Reason</th><th>Staff</th></tr></thead><tbody>
+    <tr th:each="e : ${entries}"><td th:text="${e.recordedAt}"></td><td th:text="${e.kind}"></td><td th:text="${e.amount}"></td>
+      <td><a th:if="${e.receipt != null}" th:href="@{/receipts/{id}(id=${e.receipt.id})}" th:text="${e.reference}"></a><span th:if="${e.receipt == null}" th:text="${e.reference}"></span></td><td><span th:text="${e.reason}"></span>
+        <p th:if="${e.reversed}" th:text="'Corrected: ' + ${e.reversalReason} + ' · ' + ${e.reversedBy}"></p></td><td><span th:text="${e.actor}"></span>
+        <form th:if="${!a.closed and !e.reversed and e.date.equals(today) and e.kind.name() != 'WITHDRAWAL'}" method="post" th:action="@{/savings/{id}/entries/{eid}/correct(id=${a.id},eid=${e.id})}"><input name="reason" placeholder="Same-day correction reason" required maxlength="1000"><button class="alt">Cancel incorrect entry</button></form></td></tr>
+  </tbody></table>
+  <form th:unless="${a.closed}" method="post" th:action="@{/savings/{id}/close(id=${a.id})}"><button class="alt">Close empty account</button></form>
+  <form th:if="${a.closed}" method="post" th:action="@{/savings/{id}/reopen(id=${a.id})}"><button>Reopen savings account</button></form>
+</section></html>

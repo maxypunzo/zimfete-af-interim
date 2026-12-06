@@ -3,6 +3,7 @@
   <h1><span th:text="${client.fullName} + ' — ' + ${client.clientNo}"></span>
     <span class="badge s-COMPLETED" th:if="${client.saccoMember}">SACCO member</span></h1>
   <div class="actions">
+    <a class="btn" th:href="@{/savings(clientId=${client.id})}">Savings account</a>
     <a class="btn orange" th:href="@{/clients/{id}/open-account(id=${client.id})}">+ Open asset finance account</a>
     <a class="btn" th:if="${!client.saccoMember}" th:href="@{/clients/{id}/enrol(id=${client.id})}">Enrol as SACCO member</a>
     <a class="btn" th:if="${client.saccoMember}" th:href="@{/receipts/new(clientId=${client.id}, type='SUBSCRIPTION')}">Receipt subscription</a>
@@ -81,7 +82,7 @@
       <td th:text="${#temporals.format(r.receiptDate, 'dd/MM/yyyy')}"></td>
       <td><a th:href="@{/receipts/{id}(id=${r.id})}" th:text="${r.receiptNo}"></a></td>
       <td th:text="${r.type.label} + (${r.months} != null ? ' (' + ${r.months} + ' mo)' : '')"></td>
-      <td th:text="${r.project != null ? r.project.label : (r.account != null ? r.account.numberLabel : '')}"></td>
+      <td th:text="${r.destinationLabel}"></td>
       <td class="r" th:text="${#numbers.formatDecimal(r.amount, 1, 'COMMA', 2, 'POINT')}"></td>
       <td th:text="${r.capturedBy}"></td>
     </tr>

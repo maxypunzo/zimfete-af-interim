@@ -35,6 +35,7 @@ class OldRegisterMigrationTest {
 
     @Test
     void importsAsRecordedAndListsWhatToConfirm() throws Exception {
+        boolean harareOperating=branches.findByCode("HRE").map(Branch::isOperating).orElse(false);
         OldRegisterMigrationService.Result r = migration.migrate(new ByteArrayInputStream(oldWorkbook()), AS_AT);
 
         // two rows on one account (same phone) → one client, one account, two projects; fee recorded twice is flagged
@@ -78,9 +79,9 @@ class OldRegisterMigrationTest {
         // different deposit on another sheet: client database kept, listed
         assertThat(r.toConfirm()).anyMatch(i -> i.message().contains("Amount deposited $1200 here vs $900"));
 
-        // Harare: kept as a historical location, not offered as a branch
+        // An existing configured branch retains its operating setting; a new historical location is inactive.
         Branch harare = branches.findByCode("HRE").orElseThrow();
-        assertThat(harare.isOperating()).isFalse();
+        assertThat(harare.isOperating()).isEqualTo(harareOperating);
         assertThat(accounts.findByAccountNoIgnoreCase("HRE2601HRE").orElseThrow().getBranch().getCode()).isEqualTo("HRE");
 
         // approval sheet "done" → approved; inexact names are not guessed

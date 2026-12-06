@@ -59,7 +59,7 @@ public class StatusService {
         if (min == null || min.signum() <= 0) return null;
         BigDecimal running = BigDecimal.ZERO;
         for (Receipt r : receipts.findByProjectIdOrderByReceiptDateAscIdAsc(p.getId())) {
-            if (r.isReversed() || r.getType() != ReceiptType.ASSET_DEPOSIT) continue;
+            if (r.isReversed() || r.isTransferredToSavings() || r.getType() != ReceiptType.ASSET_DEPOSIT) continue;
             running = running.add(r.getAmount());
             if (running.compareTo(min) >= 0) return r.getReceiptDate();
         }

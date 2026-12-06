@@ -42,6 +42,13 @@
         For example, $11 is split into $10 joining fee and $1 for one month. Leave the total blank for separate receipts.</p>
     </fieldset>
 
+    <fieldset><legend><label style="display:inline"><input type="checkbox" th:field="*{openSavings}"> Opens a savings account — free</label></legend>
+      <p>Savings for the veteran community. No $50 opening fee. Each deposit earns 10% after every full 30 days; retained interest compounds.</p>
+      <div class="form-grid">
+        <div><label>Initial savings deposit ($, optional)</label><input type="number" min="0" step="0.01" th:field="*{savingsDeposit}"></div>
+        <div><label>Physical savings receipt number</label><input th:field="*{savingsReceiptNo}"></div>
+      </div>
+    </fieldset>
     <fieldset><legend><label style="display:inline"><input type="checkbox" th:field="*{openAccount}"> Opens an asset finance account</label></legend>
       <div class="form-grid">
         <div><label>Account no (blank = generate)</label><input th:field="*{account.accountNo}" placeholder="e.g. MRE2641ME"></div>

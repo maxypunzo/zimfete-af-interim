@@ -100,7 +100,8 @@ class DistrictExpenditureReturnTest {
         daily.record(branch("MTK").getId(),DAY,DAY,1,7,BigDecimal.ZERO,BigDecimal.ZERO,"Clerk",null);
         daily.record(branch("GMZ").getId(),DAY,DAY,null,null,null,null,"Clerk",null);
         var c=coverage.coverage(DAY,DAY,null);
-        assertThat(c.expected()).isEqualTo(8);assertThat(c.received()).isEqualTo(2);assertThat(c.getMissing()).isEqualTo(6);
+        long roster=branches.findAll().stream().filter(Branch::isOperating).count();
+        assertThat(c.expected()).isEqualTo(roster);assertThat(c.received()).isEqualTo(2);assertThat(c.getMissing()).isEqualTo(roster-2);
         assertThat(c.rows().stream().filter(r->r.branch().getCode().equals("MTK")).findFirst().orElseThrow().status()).isEqualTo("Received");
         assertThat(c.rows().stream().filter(r->r.branch().getCode().equals("GMZ")).findFirst().orElseThrow().followup()).contains("not reported","unknown");
         assertThat(c.rows().stream().filter(r->r.branch().getCode().equals("MDZ")).findFirst().orElseThrow().status()).isEqualTo("Missing");
@@ -159,7 +160,7 @@ class DistrictExpenditureReturnTest {
         e.setCategory("Other");e.setDescription("Synthetic report test payment");e.setPayee("Test recipient");
         e.setVoucherNo("DAILY-EXP-"+index);e.setAmount(money(amount));e.setReviewRequired(pending);expenses.save(e);
     }
-    @Test void consolidatedSevenOfEightExampleSeparatesReportedPaymentsFromActualDateLedgerAndExportsCoverage() throws Exception {
+    @Test void consolidatedSevenBranchExampleSeparatesReportedPaymentsFromActualDateLedgerAndExportsCoverage() throws Exception {
         String[] codes={"MTK","WED","GMZ","MDA","UMP","SEK","MRE"};
         int[] physical={1,4,0,6,0,0,0},phone={7,4,8,5,0,0,2};
         String[] collected={"0","10","0","386","0","0","666"},paid={"0","132","0","20","0","0","35"};
@@ -170,7 +171,9 @@ class DistrictExpenditureReturnTest {
         payment("WED","72",false,false,1);payment("WED","60",true,false,2);payment("MDA","20",false,false,3);
         payment("MRE","32",false,true,4);payment("MRE","3",true,false,5);expenses.flush();receipts.flush();
         var c=coverage.coverage(DAY,DAY,null);var cash=reports.cashReport(DAY,DAY,null);
-        assertThat(c.received()).isEqualTo(7);assertThat(c.expected()).isEqualTo(8);assertThat(c.getPercent()).isEqualByComparingTo("87.5");
+        long roster=branches.findAll().stream().filter(Branch::isOperating).count();
+        assertThat(c.received()).isEqualTo(7);assertThat(c.expected()).isEqualTo(roster);
+        assertThat(c.getPercent()).isEqualByComparingTo(BigDecimal.valueOf(700).divide(BigDecimal.valueOf(roster),2,java.math.RoundingMode.HALF_UP));
         assertThat(c.physical()+c.phone()).isEqualTo(37);assertThat(c.declaredCollections()).isEqualByComparingTo("1062");
         assertThat(c.declaredPayments()).isEqualByComparingTo("187");
         assertThat(c.declaredCollections().subtract(c.declaredPayments())).isEqualByComparingTo("875");
@@ -178,7 +181,7 @@ class DistrictExpenditureReturnTest {
         assertThat(cash.expensesTotal()).isEqualByComparingTo("92");assertThat(cash.getReviewPaymentsTotal()).isEqualByComparingTo("63");
         assertThat(cash.net()).isEqualByComparingTo("970"); // Review payments and Saturday's payment are not Monday's confirmed costs.
         assertThat(reports.monthly(YearMonth.from(DAY),null).totals().expensesTotal()).isEqualByComparingTo("124");
-        assertThat(coverage.whatsapp(c)).contains("7 / 8","Mudzi","not extra cash");
+        assertThat(coverage.whatsapp(c)).contains("7 / "+roster,"Mudzi","not extra cash");
         assertThat(c.rows().stream().filter(r->r.branch().getCode().equals("WED")).findFirst().orElseThrow().followup()).contains("$122.00","opening cash");
         assertThat(reports.whatsappText(cash)).contains("not a confirmed closing cash balance","not earned income or profit");
         try(Workbook wb=WorkbookFactory.create(new ByteArrayInputStream(excel.monthly(YearMonth.from(DAY),null)))) {

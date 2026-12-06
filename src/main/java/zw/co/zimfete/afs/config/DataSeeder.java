@@ -26,6 +26,12 @@ public class DataSeeder implements ApplicationRunner {
         seed("GMZ", "Goromonzi", "Goromonzi", false);
         seed("UMP", "UMP", "Uzumba-Maramba-Pfungwe", false);
         seed("SEK", "Seke", "Seke", false);
+        seed("HRE", "Harare", "HRE", false);
+        seed("MKN", "Makoni", "MKN", false);
+        seed("BWY", "Bulawayo", "BWY", false);
+        seed("CHY", "Chinhoyi", "CHY", false);
+        seed("TSH", "Tsholotsho", "TSH", false);
+        seed("KDM", "Kadoma", "KDM", false);
     }
 
     private void seed(String code, String name, String district, boolean hq) {

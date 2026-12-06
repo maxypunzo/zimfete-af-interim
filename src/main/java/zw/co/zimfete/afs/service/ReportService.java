@@ -24,15 +24,19 @@ public class ReportService {
     private final AssetAccountRepository accounts;
     private final ProjectRepository projects;
     private final BranchRepository branches;
+    private final SavingsEntryRepository savings;
+    private final SavingsAccountRepository savingsAccounts;
 
     public ReportService(ReceiptRepository receipts, ExpenseRepository expenses, ClientRepository clients,
-                         AssetAccountRepository accounts, ProjectRepository projects, BranchRepository branches) {
+                         AssetAccountRepository accounts, ProjectRepository projects, BranchRepository branches, SavingsEntryRepository savings, SavingsAccountRepository savingsAccounts) {
         this.receipts = receipts;
         this.expenses = expenses;
         this.clients = clients;
         this.accounts = accounts;
         this.projects = projects;
         this.branches = branches;
+        this.savings = savings;
+        this.savingsAccounts = savingsAccounts;
     }
 
     // ---------------------------------------------------------------- cash report (daily or any period)
@@ -42,6 +46,8 @@ public class ReportService {
      * Income is ZimFete's own (fees); deposits and repayments are client funds and shown separately.
      */
     public record CashReport(LocalDate from, LocalDate to, Branch branch,
+                             List<SavingsEntry> savingsWithdrawals,
+                             BigDecimal savingsInterestAccrued,
                              List<Receipt> receipts, List<Expense> expenses, List<Project> disbursements,
                              List<Expense> oldDisbursements,
                              List<Expense> paymentsAwaitingReview,
@@ -59,8 +65,10 @@ public class ReportService {
         }
 
         public BigDecimal getOutflowTotal() {
-            return expensesTotal.add(disbursementsTotal);
+            return expensesTotal.add(disbursementsTotal).add(getSavingsWithdrawalsTotal());
         }
+        public BigDecimal getSavingsWithdrawalsTotal() { return sum(savingsWithdrawals.stream().map(SavingsEntry::getAmount)); }
+        public BigDecimal getSavingsDeposits() { return byType.get(ReceiptType.SAVINGS_DEPOSIT); }
         public BigDecimal getReviewPaymentsTotal() { return sum(paymentsAwaitingReview.stream().map(Expense::getAmount)); }
 
         public String getTitle() {
@@ -80,6 +88,9 @@ public class ReportService {
         List<Expense> es = allOut.stream().filter(e -> !e.isProjectDisbursement() && !e.isReviewRequired()).toList();
         List<Expense> oldDs = allOut.stream().filter(e -> e.isProjectDisbursement() && !e.isReviewRequired()).toList();
         List<Project> ds = projects.disbursedBetween(from, to, branchId);
+        List<SavingsEntry> withdrawals = savings.findByDateBetweenOrderByDateAscIdAsc(from,to).stream()
+                .filter(e -> !e.isReversed() && e.getKind()==SavingsEntry.Kind.WITHDRAWAL && (branchId==null || e.getBranch().getId().equals(branchId))).toList();
+        BigDecimal withdrawn=sum(withdrawals.stream().map(SavingsEntry::getAmount));
 
         Map<ReceiptType, BigDecimal> byType = new EnumMap<>(ReceiptType.class);
         Map<ReceiptType, Long> count = new EnumMap<>(ReceiptType.class);
@@ -102,8 +113,16 @@ public class ReportService {
         BigDecimal spent = sum(es.stream().map(Expense::getAmount));
         BigDecimal disbursed = sum(ds.stream().map(Project::getDisbursedAmount)).add(sum(oldDs.stream().map(Expense::getAmount)));
 
-        return new CashReport(from, to, branch, rs, es, ds, oldDs, pending, byType, count, byMethod, byCat,
-                income, collections, total, spent, disbursed, total.subtract(spent).subtract(disbursed),
+        BigDecimal interest=BigDecimal.ZERO;
+        LocalDate through=to.isAfter(LocalDate.now()) ? LocalDate.now() : to;
+        if (!through.isBefore(from)) for (SavingsAccount a:savingsAccounts.findAll()) {
+            if (branchId!=null && !a.getBranch().getId().equals(branchId)) continue;
+            var ledger=savings.findByAccountIdOrderByDateAscIdAsc(a.getId());
+            interest=interest.add(SavingsCalculator.calculate(ledger,through,a.getCycleRate()).earned()
+                .subtract(SavingsCalculator.calculate(ledger,from.minusDays(1),a.getCycleRate()).earned()));
+        }
+        return new CashReport(from, to, branch, withdrawals, interest, rs, es, ds, oldDs, pending, byType, count, byMethod, byCat,
+                income, collections, total, spent, disbursed, total.subtract(spent).subtract(disbursed).subtract(withdrawn),
                 clients.countRegistered(from, to, branchId), clients.countJoined(from, to, branchId),
                 accounts.countOpened(from, to, branchId));
     }
@@ -123,7 +142,8 @@ public class ReportService {
         sb.append("Deposits & repayments: $").append(money(r.collectionsTotal())).append("\n");
         sb.append("*Total inflow: $").append(money(r.receiptsTotal())).append("*\n\n");
         sb.append("*OUTFLOW*\n");
-        if (r.expenses().isEmpty() && r.disbursements().isEmpty() && r.oldDisbursements().isEmpty()) sb.append("• No confirmed expenditure recorded; check return coverage.\n");
+        if (r.expenses().isEmpty() && r.disbursements().isEmpty() && r.oldDisbursements().isEmpty() && r.savingsWithdrawals().isEmpty()) sb.append("• No confirmed expenditure recorded; check return coverage.\n");
+        r.savingsWithdrawals().forEach(e -> sb.append("• Savings withdrawal ").append(e.getAccount().getClient().getFullName()).append(": $").append(money(e.getAmount())).append("\n"));
         r.expensesByCategory().forEach((k, v) -> sb.append("• ").append(k).append(": $").append(money(v)).append("\n"));
         r.disbursements().forEach(p -> sb.append("• Loan (project) ").append(p.getClient().getFullName()).append(", ")
                 .append(p.getAssetLabel()).append(": $").append(money(p.getDisbursedAmount())).append("\n"));
@@ -148,18 +168,18 @@ public class ReportService {
     // ---------------------------------------------------------------- monthly income & expenditure
 
     public record DayRow(LocalDate date, Map<ReceiptType, BigDecimal> byType, BigDecimal receipts,
-                         BigDecimal expenses, BigDecimal disbursements, BigDecimal net) {
+                         BigDecimal expenses, BigDecimal disbursements, BigDecimal savingsWithdrawals, BigDecimal net) {
     }
 
     public record BranchRow(Branch branch, long newMembers, long accountsOpened, BigDecimal income,
                             BigDecimal deposits, BigDecimal repayments, BigDecimal expenses,
-                            BigDecimal disbursements, BigDecimal net) {
+                            BigDecimal disbursements, BigDecimal savingsDeposits, BigDecimal savingsWithdrawals, BigDecimal net) {
     }
 
     public record MonthlyReport(YearMonth month, CashReport totals, List<DayRow> days, List<BranchRow> branchRows) {
         /** ZimFete's own result: fee income less operating expenditure (disbursements are loans, not costs). */
         public BigDecimal getSurplus() {
-            return totals.incomeTotal().subtract(totals.expensesTotal());
+            return totals.incomeTotal().subtract(totals.expensesTotal()).subtract(totals.savingsInterestAccrued());
         }
     }
 
@@ -178,8 +198,9 @@ public class ReportService {
             BigDecimal exp = sum(totals.expenses().stream().filter(e -> e.getExpenseDate().equals(day)).map(Expense::getAmount));
             BigDecimal dis = sum(totals.disbursements().stream().filter(p -> p.getProjectStartDate().equals(day)).map(Project::getDisbursedAmount))
                     .add(sum(totals.oldDisbursements().stream().filter(e -> e.getExpenseDate().equals(day)).map(Expense::getAmount)));
-            if (rec.signum() != 0 || exp.signum() != 0 || dis.signum() != 0) {
-                days.add(new DayRow(day, m, rec, exp, dis, rec.subtract(exp).subtract(dis)));
+            BigDecimal withdrawals=sum(totals.savingsWithdrawals().stream().filter(e -> e.getDate().equals(day)).map(SavingsEntry::getAmount));
+            if (rec.signum() != 0 || exp.signum() != 0 || dis.signum() != 0 || withdrawals.signum()!=0) {
+                days.add(new DayRow(day, m, rec, exp, dis, withdrawals, rec.subtract(exp).subtract(dis).subtract(withdrawals)));
             }
         }
 
@@ -188,7 +209,7 @@ public class ReportService {
             for (Branch b : reportingBranches()) {
                 CashReport c = cashReport(from, to, b.getId());
                 rows.add(new BranchRow(b, c.newMembers(), c.accountsOpened(), c.incomeTotal(), c.getDeposits(),
-                        c.getRepayments(), c.expensesTotal(), c.disbursementsTotal(), c.net()));
+                        c.getRepayments(), c.expensesTotal(), c.disbursementsTotal(), c.getSavingsDeposits(), c.getSavingsWithdrawalsTotal(), c.net()));
             }
         }
         return new MonthlyReport(month, totals, days, rows);
