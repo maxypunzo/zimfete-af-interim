@@ -607,6 +607,7 @@ public class ExcelImportService {
             if (r.getRowNum() <= header) continue;
             boolean any = false;
             for (Cell cell : r) {
+                if ("Check".equalsIgnoreCase(text(s.getRow(header), cell.getColumnIndex()))) continue;
                 if (text(r, cell.getColumnIndex()) != null) {
                     any = true;
                     break;

@@ -239,4 +239,67 @@ class ExcelImportTest {
             else r.createCell(i).setCellValue(v.toString());
         }
     }
+    @Test
+    void checksPreserveExtendedColumnsAndBlankTemplateImportsNothing() throws Exception {
+        Branch gmz = branches.findByCode("GMZ").orElseThrow();
+        byte[] template = export.districtReturnTemplate(gmz.getId());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> importer.importReturn(new ByteArrayInputStream(template), gmz.getId()))
+                .isInstanceOf(zw.co.zimfete.afs.service.BusinessException.class).hasMessageContaining("No transaction rows were found");
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(template))) {
+            Sheet s = wb.getSheet("Receipts");
+            assertThat(s.getRow(0).getCell(22).getStringCellValue()).isEqualTo("Opening Allocation");
+            assertThat(s.getRow(0).getCell(23).getStringCellValue()).isEqualTo("Deposit Allocation");
+            assertThat(s.getRow(0).getCell(24).getStringCellValue()).isEqualTo("Project ID");
+            assertThat(s.getRow(0).getCell(25).getStringCellValue()).isEqualTo("Check");
+            assertThat(wb.getSheet("Expenditure").getRow(0).getCell(7).getStringCellValue()).isEqualTo("Report Date");
+            assertThat(wb.getSheet("Expenditure").getRow(0).getCell(11).getStringCellValue()).isEqualTo("Check");
+            assertThat(wb.getSheet("Daily return").getRow(1).getCell(0).getCellStyle().getLocked()).isFalse();
+            Row row = s.getRow(1);
+            row.getCell(0).setCellValue(LocalDate.of(2026,10,5)); row.getCell(1).setCellValue("SPLIT-CHECK");
+            row.getCell(2).setCellValue("ACCOUNT_OPENING"); row.getCell(12).setCellValue("GMZ2601ME");
+            row.getCell(17).setCellValue(105); row.getCell(22).setCellValue(5); row.getCell(23).setCellValue(100); row.getCell(24).setCellValue(1);
+            assertThat(wb.getCreationHelper().createFormulaEvaluator().evaluate(row.getCell(25)).getStringValue()).isEqualTo("OK");
+        }
+    }
+
+    @Test
+    void checkColumnExplainsWhatIsWrong() throws Exception {
+        Branch gmz = branches.findByCode("GMZ").orElseThrow();
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(export.districtReturnTemplate(gmz.getId())))) {
+            Sheet s = wb.getSheet("Receipts");
+            LocalDate d = LocalDate.of(2026, 10, 5);
+            Object[][] rows = {
+                    // type, account, name, category, amount → expected check
+                    {"ASSET_DEPOSIT", null, "Rudo", null, 100.0, "Account No needed"},
+                    {"JOINING_FEE", null, "Tendai", null, 10.0, "Category needed (members only)"},
+                    {"JOINING_FEE", null, "Tendai", "WAR_VETERAN", 20.0, "Joining fee is $10"},
+                    {"ACCOUNT_OPENING", "GMZ2601ME", "Rudo", null, 60.0, "Opening fee is at most $50"},
+                    {"ACCOUNT_OPENING", "GMZ2601ME", "Rudo", null, 50.0, "OK"},
+                    {"ASSET_DEPOSIT", "GMZ2601ME", null, null, 300.0, "OK"},
+                    {"LOAN_REPAYMENT", "GMZ2699ME", null, null, 40.0, "Account No not on the Accounts list: check it"},
+            };
+            for (int i = 0; i < rows.length; i++) {
+                Row r = s.getRow(i + 1);
+                r.getCell(0).setCellValue(d);
+                r.getCell(1).setCellValue("R" + i);
+                r.getCell(2).setCellValue((String) rows[i][0]);
+                if (rows[i][1] != null) r.getCell(12).setCellValue((String) rows[i][1]);
+                if (rows[i][2] != null) r.getCell(3).setCellValue((String) rows[i][2]);
+                if (rows[i][3] != null) r.getCell(11).setCellValue((String) rows[i][3]);
+                r.getCell(17).setCellValue((Double) rows[i][4]);
+            }
+            Row missingDate = s.getRow(rows.length + 1);
+            missingDate.getCell(1).setCellValue("R99");
+            FormulaEvaluator ev = wb.getCreationHelper().createFormulaEvaluator();
+            ev.evaluateAll();
+            for (int i = 0; i < rows.length; i++) {
+                assertThat(s.getRow(i + 1).getCell(ExcelExportService.RETURN_RECEIPT_COLUMNS.length).getStringCellValue()).as("row " + (i + 2)).isEqualTo(rows[i][5]);
+            }
+            assertThat(s.getRow(rows.length + 1).getCell(ExcelExportService.RETURN_RECEIPT_COLUMNS.length).getStringCellValue()).isEqualTo("Date missing");
+            assertThat(s.getRow(rows.length + 2).getCell(ExcelExportService.RETURN_RECEIPT_COLUMNS.length).getStringCellValue()).isEmpty(); // untouched rows stay blank
+            assertThat(s.getDataValidations()).hasSizeGreaterThanOrEqualTo(10);
+        }
+    }
+
+
 }

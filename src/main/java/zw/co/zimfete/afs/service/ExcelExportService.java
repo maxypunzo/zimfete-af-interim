@@ -412,6 +412,7 @@ public class ExcelExportService {
             wb.setSheetOrder("Expenditure", 3);
             wb.setSheetOrder("Summary", 4);
             wb.setActiveSheet(1); wb.setSelectedTab(1);
+            new ClerkWorkbook(b, wb).enhance();
             return bytes(wb);
         }
     }
